@@ -1,0 +1,19 @@
+{{- if and .Values.modules.config.enabled .Values.configModule.crds.install }}
+{{- /* Ordinary templates, not Helm's crds/ directory, which is never upgraded: the schema grows with each
+       release. resource-policy keep, because deleting a CRD deletes every custom resource of its kind. */ -}}
+{{- /* A CRD another release owns is skipped, not failed: two koperator releases in one cluster both run
+       the module by default. Skipping never deletes it: resource-policy keep. */ -}}
+{{- $foreign := include "koperator.foreignConfigCRDs" . | fromJson }}
+{{- range $path, $_ := .Files.Glob "crd-manifests/*.yaml" }}
+{{- $crd := $.Files.Get $path | fromYaml }}
+{{- if not $crd.metadata }}
+{{- fail (printf "%s did not parse as a CustomResourceDefinition" $path) }}
+{{- end }}
+{{- if not (hasKey $foreign $crd.metadata.name) }}
+---
+{{- $_ := set $crd.metadata "annotations" (merge (dict "helm.sh/resource-policy" "keep") ($crd.metadata.annotations | default dict)) }}
+{{- $_ := set $crd.metadata "labels" (merge (fromYaml (include "koperator.labels" $)) ($crd.metadata.labels | default dict)) }}
+{{ toYaml $crd }}
+{{- end }}
+{{- end }}
+{{- end }}

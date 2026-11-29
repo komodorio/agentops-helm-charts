@@ -1,0 +1,327 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: hostedagents.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: HostedAgent
+    listKind: HostedAgentList
+    plural: hostedagents
+    singular: hostedagent
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "HostedAgent declares an AgentOps hosted agent as a Kubernetes resource. The account\
+          \ it belongs to comes from the namespace: the cluster install running there binds this namespace\
+          \ to one AgentOps account, and spec.name identifies the resource within it. metadata.name is\
+          \ a cluster-local identifier and means nothing to AgentOps. AgentOps remains the validator \u2014\
+          \ a spec this schema accepts may still be rejected, and the reason appears on the Synced condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this HostedAgent. A field set here is reasserted on
+              every resync, so an out-of-band change to it is corrected; a field left unset is left to
+              AgentOps.
+            properties:
+              agents:
+                description: Claude Agent SDK subagents delivered with the agent, each an id and its full
+                  definition file.
+                items:
+                  properties:
+                    content:
+                      description: The full subagent definition file, YAML frontmatter plus system prompt,
+                        delivered to the agent verbatim.
+                      type: string
+                    id:
+                      description: The subagent's id, used as its file name (id.md) in the agent's .claude/agents
+                        directory.
+                      type: string
+                  required:
+                  - content
+                  - id
+                  type: object
+                type: array
+              capabilities:
+                additionalProperties:
+                  type: boolean
+                description: Capability flags advertised on the agent's card, keyed by name. chat makes
+                  the agent usable from chat (unset means Run-only), review lists it as a code reviewer,
+                  and grader lists it as an evaluator in eval flows.
+                type: object
+              captureSession:
+                description: Whether the agent records each run's full transcript, including the system
+                  prompt and tool definitions, which post-training exports need. Sets AGENTOPS_CAPTURE_SESSION=true
+                  on the agent's pods.
+                type: boolean
+              catalogId:
+                description: 'The worker catalog entry this agent is deployed from. Fixed at create: it
+                  carries the entry''s cluster grants, and only the fields its entry exposes can be edited.
+                  It does not choose the image; set image to the entry''s, or the agent runs the default
+                  agent-base image.'
+                type: string
+              credentialRef:
+                description: 'The name of the AgentOps credential the agent fetches its LLM key from at
+                  boot: the managed LLM gateway token, or a provider key the account registered. Must
+                  name a credential in the agent''s account.'
+                type: string
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              description:
+                description: A free-text description of what the agent does, published on the agent's
+                  card, which is what rosters and tool listings read. Changing it rolls the agent's pods.
+                type: string
+              displayName:
+                description: The human-readable name AgentOps shows for this agent. Blank uses the agent
+                  id.
+                type: string
+              image:
+                description: The container image the agent runs. Unset uses the AgentOps agent base image.
+                properties:
+                  pullPolicy:
+                    description: 'The Kubernetes image pull policy for the agent''s container: Always,
+                      IfNotPresent, or Never. Defaults to Always.'
+                    type: string
+                  registry:
+                    description: The container registry host the agent's image is pulled from, joined
+                      as registry/repository:tag. Blank pulls repository:tag with no registry prefix.
+                    type: string
+                  repository:
+                    description: The image repository within the registry. Defaults to the AgentOps agent
+                      base image.
+                    type: string
+                  tag:
+                    description: The image tag to run. Blank uses the agent-base chart's own app version.
+                    type: string
+                type: object
+              instructions:
+                description: The agent's system prompt, rendered into the instructions file its worker
+                  reads (CLAUDE.md by default). Required and must not be blank.
+                type: string
+              instructionsFilename:
+                description: The file name the agent's image reads its system prompt from, for an image
+                  that expects a name other than CLAUDE.md (the ADK base image reads `instructions`).
+                  A bare file name with no path separators. Unset keeps the image's default.
+                type: string
+              judgeRules:
+                description: A judge's rules as JSON, mounted at /etc/agentops/agent/judge.json. Set by
+                  a judge revision.
+                type: string
+              labels:
+                additionalProperties:
+                  type: string
+                description: 'Workload labels rendered into the agent''s deployment and reported by its
+                  worker on every heartbeat, describing the deployment. Where the agent''s operator-set
+                  labels carry the same key, those win. A key AgentOps already recorded keeps its recorded
+                  value: changing or removing it here does not change what access grants select on.'
+                type: object
+              maxReplicas:
+                description: The most agent pods to scale to on queued runs. Equal to minReplicas means
+                  a fixed size; scaling above it needs autoscaling enabled for the account.
+                minimum: 1
+                type: integer
+              mcpGroupId:
+                description: The id of the MCP gateway group this agent is scoped to; the default AgentOps
+                  MCP server then serves that group's tools. Mutually exclusive with mcpServerId.
+                type: string
+              mcpGroupRef:
+                description: 'Name of the MCP gateway group this agent is scoped to, resolved against
+                  the account''s groups. Use this rather than mcpGroupId: an opaque id does not exist
+                  in a second account and is unreadable in review.'
+                type: string
+              mcpServerId:
+                description: The id of a single connected MCP server to scope this agent to instead of
+                  a group, narrowed to the tools in mcpTools. Mutually exclusive with mcpGroupId, and
+                  requires at least one mcpTools entry.
+                type: string
+              mcpServerRef:
+                description: Name of the single MCP server this agent connects to, resolved against the
+                  account's servers. Mutually exclusive with mcpGroupId/mcpGroupRef.
+                type: string
+              mcpServers:
+                description: The MCP servers written into the agent's MCP configuration, each a name plus
+                  its transport keys (type, url, headers, command, args, env). Unset uses the default
+                  AgentOps MCP server, scoped by mcpGroupId or mcpServerId; an empty list means no MCP
+                  servers.
+                items:
+                  properties:
+                    name:
+                      description: The server's name in the agent's MCP configuration.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+              mcpTools:
+                description: The tools on mcpServerId this agent may call. Required when mcpServerId is
+                  set, and refused without it.
+                items:
+                  type: string
+                type: array
+              minReplicas:
+                description: 'The number of agent pods always kept running, no more than maxReplicas.
+                  0 scales the agent to zero when no runs are queued: a run then waits while a pod starts.
+                  0 needs scale to zero enabled for the account.'
+                minimum: 0
+                type: integer
+              model:
+                description: The LLM model id the agent runs, which must be one the account can use; a
+                  model served by the account's own gateway (Managed by me) is self-hosted only and refused
+                  here. Defaults to claude-sonnet-5.
+                type: string
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                type: string
+              replicaCount:
+                description: 'Deprecated: use minReplicas / maxReplicas. N means a fixed N (minReplicas
+                  = maxReplicas = N).'
+                minimum: 1
+                type: integer
+              skillRefs:
+                description: Skills from the account's AgentOps skills registry to attach to this agent,
+                  each by skill id with an optional version pin. Each skill may be listed once; separate
+                  from the inline skills list.
+                items:
+                  properties:
+                    pinVersion:
+                      description: Pin the agent to this published version number of the skill. Mutually
+                        exclusive with pinVersionId; with both unset the agent tracks the skill's latest
+                        published version.
+                      type: integer
+                    pinVersionId:
+                      description: Pin the agent to this published version of the skill, by version id.
+                        Mutually exclusive with pinVersion; with both unset the agent tracks the skill's
+                        latest published version.
+                      type: string
+                    skillId:
+                      description: The id of the skill in the account's AgentOps skills registry to attach.
+                      type: string
+                  required:
+                  - skillId
+                  type: object
+                type: array
+              skills:
+                description: Inline skill files delivered with the agent, each an id and its Markdown
+                  content. Separate from skillRefs, which attach skills from the account's AgentOps skills
+                  registry.
+                items:
+                  properties:
+                    content:
+                      description: The skill's full Markdown content, delivered to the agent verbatim.
+                      type: string
+                    id:
+                      description: The skill's id, used as its file name (id.md) in the agent's skills
+                        directory.
+                      type: string
+                  required:
+                  - content
+                  - id
+                  type: object
+                type: array
+              versionName:
+                description: An optional operator-chosen label for this configuration version, used to
+                  identify it when rolling back. Stored only where agent version lifecycle is enabled
+                  for the account.
+                type: string
+            required:
+            - instructions
+            type: object
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,328 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: mcppolicies.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: McpPolicy
+    listKind: McpPolicyList
+    plural: mcppolicies
+    singular: mcppolicy
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "McpPolicy declares an AgentOps MCP policy as a Kubernetes resource. The account\
+          \ it belongs to comes from the namespace: the cluster install running there binds this namespace\
+          \ to one AgentOps account, and spec.name identifies the resource within it. metadata.name is\
+          \ a cluster-local identifier and means nothing to AgentOps. AgentOps remains the validator \u2014\
+          \ a spec this schema accepts may still be rejected, and the reason appears on the Synced condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this McpPolicy. A field set here is reasserted on
+              every resync, so an out-of-band change to it is corrected; a field left unset is left to
+              AgentOps.
+            properties:
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              document:
+                description: 'The policy itself, in the AgentOS policy-document format: on every MCP tool
+                  call AgentOps enforces its tool_allowlist (when set, only the listed tools may be called),
+                  its rules (conditions on the call''s tool_name, group and arguments, checked highest
+                  priority first) and defaults.action (applied when no rule matches). Tool names are the
+                  gateway''s own, <server>_<tool>, not the upstream server''s. When several policies apply
+                  to a call, a tool on any one allowlist passes, all their rules are checked together
+                  by priority, and only the alphabetically first policy''s defaults.action applies. The
+                  document''s other fields are accepted, but the gateway does not act on them.'
+                properties:
+                  defaults:
+                    description: Default settings applied when no rule matches. The first four fields
+                      are language/runtime budgets evaluated by the rule engine. The remaining fields
+                      are **sandbox resource constraints** consumed by sandbox providers (Azure, Docker,
+                      Hyperlight) and are ignored by the rule engine itself.
+                    properties:
+                      action:
+                        description: Actions a policy rule can prescribe.
+                        enum:
+                        - allow
+                        - deny
+                        - audit
+                        - block
+                        type: string
+                      confidenceThreshold:
+                        type: number
+                      maxCpu:
+                        description: Sandbox CPU limit in vCPUs (e.g. 0.5, 1.0). None = provider default.
+                        type: number
+                      maxMemoryMb:
+                        description: Sandbox memory limit in MiB. None = provider default.
+                        type: integer
+                      maxTokens:
+                        type: integer
+                      maxToolCalls:
+                        type: integer
+                      networkDefault:
+                        description: Default sandbox egress action when a host is not on network_allowlist.
+                          'deny' is fail-closed and is the default. Set to 'allow' only for trusted dev/research
+                          workloads.
+                        enum:
+                        - allow
+                        - deny
+                        type: string
+                      timeoutSeconds:
+                        description: Per-execute_code wall-clock cap. None = provider default.
+                        type: integer
+                    type: object
+                  description:
+                    type: string
+                  inherit:
+                    description: If false, parent governance.yaml files are not loaded (stops inheritance)
+                    type: boolean
+                  networkAllowlist:
+                    description: Host patterns the sandbox may reach (e.g. 'pypi.org', '*.github.com').
+                      Combined with defaults.network_default to form the sandbox egress policy.
+                    items:
+                      type: string
+                    type: array
+                  rules:
+                    items:
+                      description: A single governance rule within a policy document.
+                      properties:
+                        action:
+                          description: Actions a policy rule can prescribe.
+                          enum:
+                          - allow
+                          - deny
+                          - audit
+                          - block
+                          type: string
+                        condition:
+                          description: A single condition evaluated against execution context.
+                          properties:
+                            field:
+                              description: Context field, e.g. 'tool_name', 'token_count'
+                              type: string
+                            operator:
+                              description: Comparison operator
+                              enum:
+                              - eq
+                              - ne
+                              - gt
+                              - lt
+                              - gte
+                              - lte
+                              - in
+                              - not_in
+                              - matches
+                              - contains
+                              type: string
+                            value:
+                              description: Value to compare against
+                              x-kubernetes-preserve-unknown-fields: true
+                          required:
+                          - field
+                          - operator
+                          - value
+                          type: object
+                        dynamicCondition:
+                          description: Optional v1 dynamic runtime condition.
+                          properties:
+                            daysOfWeek:
+                              description: ISO weekday numbers (1=Mon .. 7=Sun).
+                              items:
+                                type: integer
+                              type: array
+                            endTime:
+                              description: Exclusive window end in HH:MM (24-hour) local time.
+                              type: string
+                            limit:
+                              description: Per-window budget cap for token/cost conditions.
+                              x-kubernetes-preserve-unknown-fields: true
+                            startTime:
+                              description: Inclusive window start in HH:MM (24-hour) local time.
+                              type: string
+                            timezone:
+                              description: IANA timezone name (for temporal conditions), e.g. 'America/New_York'.
+                              type: string
+                            type:
+                              description: Supported dynamic condition types for v1.
+                              enum:
+                              - time_window
+                              - day_of_week
+                              - token_count_per_window
+                              - cost_per_window
+                              type: string
+                            window:
+                              description: Budget window duration (e.g. '1h', '1d', '15m').
+                              type: string
+                          required:
+                          - type
+                          type: object
+                        message:
+                          description: Human-readable explanation
+                          type: string
+                        name:
+                          type: string
+                        override:
+                          description: If true, replaces a parent rule with the same name during folder-level
+                            merge
+                          type: boolean
+                        priority:
+                          description: Higher priority rules are evaluated first
+                          type: integer
+                      required:
+                      - action
+                      - condition
+                      - name
+                      type: object
+                    type: array
+                  sandboxMounts:
+                    description: Host directories exposed to the sandbox. input_dir is mounted read-only
+                      and output_dir read-write. Consumed by the sandbox providers (Docker / Hyperlight
+                      / MXC); ignored by the rule engine.
+                    properties:
+                      inputDir:
+                        description: Host path mounted read-only into the sandbox.
+                        type: string
+                      outputDir:
+                        description: Host path mounted read-write into the sandbox.
+                        type: string
+                    type: object
+                  scope:
+                    description: "Glob pattern \u2014 policy only applies when action path matches"
+                    type: string
+                  toolAllowlist:
+                    description: Tool names the agent may invoke. Enforced host-side by the PolicyEvaluator
+                      before any sandbox call.
+                    items:
+                      type: string
+                    type: array
+                  version:
+                    type: string
+                type: object
+              enabled:
+                description: Whether this policy is enforced. A disabled policy is kept but not evaluated
+                  on tool calls. Defaults to true.
+                type: boolean
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                type: string
+              targetNames:
+                description: The integration group names (target_type group) or MCP server names (target_type
+                  server) this policy applies to. Ignored, and stored empty, when target_type is global.
+                items:
+                  type: string
+                type: array
+              targetType:
+                description: 'Which tool calls this policy governs: global covers every tool call in the
+                  account, group covers calls made through the integration groups named in target_names,
+                  and server covers calls to tools of the MCP servers named in target_names. Defaults
+                  to global.'
+                enum:
+                - global
+                - group
+                - server
+                type: string
+            required:
+            - document
+            type: object
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

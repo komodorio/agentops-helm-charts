@@ -1,0 +1,232 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: mcpservers.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: McpServer
+    listKind: McpServerList
+    plural: mcpservers
+    singular: mcpserver
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "McpServer declares an AgentOps MCP server as a Kubernetes resource. The account\
+          \ it belongs to comes from the namespace: the cluster install running there binds this namespace\
+          \ to one AgentOps account, and spec.name identifies the resource within it. metadata.name is\
+          \ a cluster-local identifier and means nothing to AgentOps. AgentOps remains the validator \u2014\
+          \ a spec this schema accepts may still be rejected, and the reason appears on the Synced condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this McpServer. A field set here is reasserted on
+              every resync, so an out-of-band change to it is corrected; a field left unset is left to
+              AgentOps.
+            properties:
+              allow:
+                description: Glob patterns of tool names to expose (empty = all).
+                items:
+                  type: string
+                type: array
+              auth:
+                description: Upstream auth scheme. 'oauth' runs FastMCP's browser OAuth flow on first
+                  connect and caches tokens persistently.
+                enum:
+                - none
+                - oauth
+                - oauth_client_credentials
+                type: string
+              credentialRef:
+                description: Name of an AgentOps credential to present to the upstream server. The credential
+                  itself is declared as a Credential resource, or created elsewhere.
+                type: string
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              deny:
+                description: Glob patterns of tool names to hide (wins over allow).
+                items:
+                  type: string
+                type: array
+              enabled:
+                description: Whether the gateway mounts this server. A disabled server's tools are left
+                  out of the catalog.
+                type: boolean
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                minLength: 1
+                pattern: ^[A-Za-z0-9][A-Za-z0-9-]*$
+                type: string
+              oauthClientId:
+                description: OAuth client id for the client_credentials grant (not secret).
+                type: string
+              oauthClientSecretRef:
+                description: A key in a Secret in this resource's own namespace. The operator resolves
+                  it and sends the value to AgentOps; the value never appears in this resource. The registry
+                  already refuses a raw secret here and accepts only a ${credential:NAME} reference (declare
+                  the value as a Credential with valueSecretRef), so a CR carries a Secret reference the
+                  operator resolves into one.
+                properties:
+                  key:
+                    description: Key within that Secret's data.
+                    type: string
+                  name:
+                    description: Name of the Secret, in the same namespace as this resource.
+                    type: string
+                required:
+                - name
+                - key
+                type: object
+              oauthScopes:
+                description: OAuth scopes to request; empty = server/registration default.
+                items:
+                  type: string
+                type: array
+              oauthTokenUrl:
+                description: Token endpoint for the client_credentials grant.
+                type: string
+              outpostRef:
+                description: Name of the Outpost whose tunnel reaches this upstream. Omit for a server
+                  AgentOps can reach directly.
+                type: string
+              probeTool:
+                description: 'Name of the tool a connection test calls, with no arguments, to check the
+                  server end to end; a tool the server marks destructive is never called. Unset lets AgentOps
+                  choose: the provider''s designated tool, else a safe tool from the ones the server advertises.'
+                type: string
+              provider:
+                description: The integrations-catalog provider this server is an endpoint of (for example
+                  datadog or github), which lets a connection test call the validation tool AgentOps ships
+                  for that provider. Leave unset for a hand-registered server; when the URL is an endpoint
+                  AgentOps knows, the provider is filled in from it.
+                type: string
+              tags:
+                description: Free-form labels for this server.
+                items:
+                  type: string
+                type: array
+              timeoutSeconds:
+                description: Seconds to wait on the upstream server when connecting and calling its tools.
+                exclusiveMinimum: true
+                minimum: 0
+                type: number
+              transport:
+                description: Transport used to reach an upstream MCP server. The gateway proxies remote
+                  servers only - local stdio subprocesses are out of scope.
+                enum:
+                - http
+                - sse
+                type: string
+              url:
+                description: Endpoint URL for the upstream MCP server.
+                type: string
+            required:
+            - url
+            type: object
+            x-kubernetes-validations:
+            - message: "auth: 'oauth' is the interactive browser flow, which cannot be completed from\
+                \ a manifest \u2014 a server needing it stays UI-managed. Use 'oauth_client_credentials'\
+                \ for a machine grant."
+              rule: '!has(self.auth) || self.auth != ''oauth'''
+            - message: 'auth: ''oauth_client_credentials'' requires oauthTokenUrl, oauthClientId and oauthClientSecretRef'
+              rule: '!has(self.auth) || self.auth != ''oauth_client_credentials'' || (has(self.oauthTokenUrl)
+                && has(self.oauthClientId) && has(self.oauthClientSecretRef))'
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

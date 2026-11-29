@@ -1,0 +1,41 @@
+{{- if .Values.modules.config.enabled }}
+{{- /* One namespace only: the config module's cache is limited to it. No create or delete on the custom
+       resources (it only reads them and writes their finalizer and status), and Secrets by name only. */ -}}
+{{- $plurals := include "koperator.configPlurals" . | fromJsonArray }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.fullname" . }}-config-module
+  namespace: {{ include "koperator.configNamespace" . }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["agentops.komodor.io"]
+    resources: {{ $plurals | toJson }}
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["agentops.komodor.io"]
+    resources:
+      {{- range $plurals }}
+      - {{ . }}/status
+      {{- end }}
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.fullname" . }}-config-module
+  namespace: {{ include "koperator.configNamespace" . }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.fullname" . }}-config-module
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

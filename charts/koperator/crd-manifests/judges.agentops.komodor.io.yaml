@@ -1,0 +1,268 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: judges.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: Judge
+    listKind: JudgeList
+    plural: judges
+    singular: judge
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "Judge declares an AgentOps judge as a Kubernetes resource. The account it belongs\
+          \ to comes from the namespace: the cluster install running there binds this namespace to one\
+          \ AgentOps account, and spec.name identifies the resource within it. metadata.name is a cluster-local\
+          \ identifier and means nothing to AgentOps. AgentOps remains the validator \u2014 a spec this\
+          \ schema accepts may still be rejected, and the reason appears on the Synced condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this Judge. A field set here is reasserted on every
+              resync, so an out-of-band change to it is corrected; a field left unset is left to AgentOps.
+              A judge is its own deployed agent with its rules inside, plus the binding that says which
+              agents it grades. A change to judge or model makes a new revision of the judge agent; a
+              change to the graded agents, sample rate, run filter, trust thresholds or tags makes none.
+              Declare an EvalFlow instead to bind an evaluator that already exists.
+            properties:
+              agentId:
+                description: The judge agent's id. Derived from the name when empty.
+                type: string
+              agentIds:
+                description: The agents whose runs this judge grades.
+                items:
+                  type: string
+                minItems: 1
+                type: array
+              agentIdsRef:
+                description: Names of the agents whose runs this judge grades, resolved against the account's
+                  agents. Each name is an agent's id_slug, or a hosted agent's id (the id_slug without
+                  its '<account-slug>--' prefix); an id that matches more than one agent is refused. Use
+                  this rather than agentIds, for the same reason. Declaring both is refused.
+                items:
+                  type: string
+                type: array
+              baseAgentId:
+                description: The Base Evaluator to deploy a copy of.
+                minLength: 1
+                type: string
+              baseAgentRef:
+                description: 'Name of the Base Evaluator this judge is deployed from, resolved against
+                  the account''s agents. The name is an agent''s id_slug, or a hosted agent''s id (the
+                  id_slug without its ''<account-slug>--'' prefix); an id that matches more than one agent
+                  is refused. Use this rather than baseAgentId: an opaque id is unreadable in review and
+                  does not exist in a second account. Declaring both is refused. Fixed at create.'
+                type: string
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              judge:
+                description: 'The judge''s rules: instructions, weighted criteria, worked examples and
+                  the pass threshold.'
+                properties:
+                  criteria:
+                    items:
+                      properties:
+                        description:
+                          maxLength: 2000
+                          minLength: 1
+                          type: string
+                        mustPass:
+                          type: boolean
+                        name:
+                          maxLength: 120
+                          minLength: 1
+                          type: string
+                        weight:
+                          exclusiveMinimum: true
+                          maximum: 1000
+                          minimum: 0
+                          type: number
+                      required:
+                      - description
+                      - name
+                      type: object
+                    maxItems: 50
+                    type: array
+                  examples:
+                    items:
+                      properties:
+                        input:
+                          maxLength: 20000
+                          type: string
+                        output:
+                          maxLength: 20000
+                          type: string
+                        reason:
+                          maxLength: 2000
+                          type: string
+                        verdict:
+                          enum:
+                          - pass
+                          - fail
+                          type: string
+                      required:
+                      - input
+                      - output
+                      - verdict
+                      type: object
+                    maxItems: 100
+                    type: array
+                  instructions:
+                    maxLength: 50000
+                    type: string
+                  passThreshold:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                type: object
+              model:
+                description: The judge's model. Defaults to the base's.
+                type: string
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                maxLength: 80
+                minLength: 1
+                type: string
+              runFilter:
+                description: 'Which finished runs it grades: completed (the default), failed, or all.'
+                enum:
+                - completed
+                - failed
+                - all
+                type: string
+              sampleRate:
+                description: The share of each agent's finished runs it grades, 0 to 1.
+                maximum: 1.0
+                minimum: 0.0
+                type: number
+              tags:
+                description: Free-form labels on the judge's binding, at most 20.
+                items:
+                  maxLength: 64
+                  minLength: 1
+                  pattern: \S
+                  type: string
+                maxItems: 20
+                type: array
+                x-kubernetes-list-type: set
+              trustThresholds:
+                description: 'This judge''s trust status bars: trusted, bad and min_reviews. Empty uses
+                  the account''s defaults.'
+                properties:
+                  bad:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  minReviews:
+                    minimum: 1
+                    type: integer
+                  trusted:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                type: object
+            required:
+            - judge
+            - sampleRate
+            type: object
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

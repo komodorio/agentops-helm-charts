@@ -1,0 +1,636 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: incidentpipelines.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: IncidentPipeline
+    listKind: IncidentPipelineList
+    plural: incidentpipelines
+    singular: incidentpipeline
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "IncidentPipeline declares an AgentOps incident pipeline as a Kubernetes resource.\
+          \ The account it belongs to comes from the namespace: the cluster install running there binds\
+          \ this namespace to one AgentOps account, and spec.name identifies the resource within it. metadata.name\
+          \ is a cluster-local identifier and means nothing to AgentOps. AgentOps remains the validator\
+          \ \u2014 a spec this schema accepts may still be rejected, and the reason appears on the Synced\
+          \ condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: "Declared configuration for this IncidentPipeline. A field set here is reasserted\
+              \ on every resync, so an out-of-band change to it is corrected; a field left unset is left\
+              \ to AgentOps. An Incidents-module pipeline that turns alerts into runs \u2014 the resource\
+              \ the Incidents UI calls a workflow."
+            properties:
+              active:
+                description: Whether this IncidentPipeline is switched on. AgentOps models this as two
+                  calls rather than a field, so the reconciler makes the one that matches this value.
+                type: boolean
+              alertMapping:
+                description: This pipeline's own override of its endpoint's alert-field mapping, for a
+                  payload shape the endpoint's own mapping does not already cover. Unset fields inherit
+                  the endpoint's mapping, then the provider preset.
+                properties:
+                  dedupKeyField:
+                    description: Template for the value that correlates repeat fires of the same alert
+                      into one incident. Every variable must be an exact path, {$.a.b}, read in the alert
+                      itself; {a.b} and {name} are refused, because a name found on the opening alert
+                      but not the closing one would split the incident. A variable the alert does not
+                      carry falls back to the provider preset. A value without braces is a deprecated
+                      bare path, stored as {$.path}.
+                    type: string
+                  provider:
+                    description: Overrides the endpoint's provider preset for extracting fields from the
+                      alert payload.
+                    enum:
+                    - datadog
+                    - grafana
+                    - alertmanager
+                    - pagerduty
+                    - opsgenie
+                    - generic
+                    - slack
+                    type: string
+                  severityField:
+                    description: 'Template, one variable and no other text, for the alert''s severity.
+                      A template is text with {variables} read from the alert payload: {$.a.b} reads exactly
+                      that path in the alert, while {a.b} or {name} also looks in the whole payload and,
+                      for a bare name, at the one key with that name. A variable the alert does not carry
+                      falls back to the provider preset. A value without braces is a deprecated bare path,
+                      stored as {$.path}.'
+                    type: string
+                  titleField:
+                    description: 'Template for the incident''s title. A template is text with {variables}
+                      read from the alert payload: {$.a.b} reads exactly that path in the alert, while
+                      {a.b} or {name} also looks in the whole payload and, for a bare name, at the one
+                      key with that name. A variable the alert does not carry falls back to the provider
+                      preset. A value without braces is a deprecated bare path, stored as {$.path}.'
+                    type: string
+                  transitionField:
+                    description: 'Template, one variable and no other text, for the value that signals
+                      the alert has resolved (recovered, closed, and similar). A template is text with
+                      {variables} read from the alert payload: {$.a.b} reads exactly that path in the
+                      alert, while {a.b} or {name} also looks in the whole payload and, for a bare name,
+                      at the one key with that name. A variable the alert does not carry falls back to
+                      the provider preset. A value without braces is a deprecated bare path, stored as
+                      {$.path}.'
+                    type: string
+                type: object
+              alertSource:
+                description: 'The alert source this pipeline listens to: which provider it comes from
+                  and whether AgentOps provisions a catch-all monitor or links to one the account already
+                  has.'
+                properties:
+                  externalMonitorId:
+                    description: 'The provider''s monitor id: the catch-all monitor AgentOps created,
+                      or the existing monitor to link to. Set by AgentOps when monitor_mode is create_catchall;
+                      required from the caller when it is link_existing.'
+                    type: string
+                  monitorMode:
+                    description: Whether AgentOps provisions a catch-all monitor on the provider that
+                      watches every alert (create_catchall) or links to a single existing monitor the
+                      account already has (link_existing).
+                    enum:
+                    - create_catchall
+                    - link_existing
+                    type: string
+                  provider:
+                    description: Which alerting provider this pipeline receives alerts from.
+                    enum:
+                    - datadog
+                    - grafana
+                    - alertmanager
+                    - pagerduty
+                    - opsgenie
+                    - generic
+                    - slack
+                    type: string
+                required:
+                - monitorMode
+                - provider
+                type: object
+              autoOpenPullRequests:
+                description: 'Open a pull request for an eligible fix without asking an operator first.
+                  Off by default: the workflow asks before it suggests a pull request. On, the orchestrator
+                  sends the fix straight to the GitHub agent. Whether the pull request then opens at once
+                  or waits for a person to approve the change is decided by that agent''s own action policy
+                  (allow or ask on mcp__github_pr__open_pull_request).'
+                type: boolean
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              deliveryConfig:
+                description: 'Notifications and follow-up actions to send when this pipeline''s workflow
+                  ends: a Slack message, an outbound webhook call, a GitHub pull request, or a Jira ticket.
+                  Each is independently optional. Only Slack is acted on today: an enabled slack action
+                  posts the workflow''s conclusion to its channel. The webhook, github_pr and jira actions,
+                  and slack''s condition, message_template and mid-loop settings, are accepted and stored
+                  but not yet acted on.'
+                properties:
+                  githubPr:
+                    description: Open a GitHub pull request when this pipeline's workflow ends, by default
+                      only when a remediation was applied. Unset means off.
+                    properties:
+                      baseBranch:
+                        description: The branch the pull request targets. Defaults to main.
+                        type: string
+                      condition:
+                        description: Which workflow ends open a pull request. Omitted defaults to remediation_applied,
+                          since a workflow that changed nothing has no diff to open. Accepted but not
+                          yet acted on.
+                        properties:
+                          kind:
+                            description: 'Which workflow ends the action fires on: always, ended_unresolved
+                              (the incident did not resolve), root_cause_identified, remediation_applied,
+                              or severity_at_or_above (the incident''s severity is at or above min_severity).
+                              A condition given without a kind means always.'
+                            enum:
+                            - always
+                            - ended_unresolved
+                            - root_cause_identified
+                            - remediation_applied
+                            - severity_at_or_above
+                            type: string
+                          minSeverity:
+                            description: The severity floor for severity_at_or_above, on the SEV-1 to
+                              SEV-5 scale; aliases such as P1 or critical are accepted and stored as their
+                              SEV value. Required for severity_at_or_above and refused for every other
+                              kind.
+                            type: string
+                        type: object
+                      enabled:
+                        description: Whether this action is on. Defaults to false, so an action configured
+                          without it does nothing.
+                        type: boolean
+                      repository:
+                        description: The GitHub repository to open the pull request in, as owner/name.
+                        type: string
+                      reviewers:
+                        description: GitHub reviewers to request on the pull request. Empty, the default,
+                          requests none.
+                        items:
+                          type: string
+                        type: array
+                    required:
+                    - repository
+                    type: object
+                  jira:
+                    description: Create a Jira ticket when this pipeline's workflow ends, by default only
+                      when the incident ended unresolved. Unset means off.
+                    properties:
+                      assignee:
+                        description: The Jira user to assign the ticket to. Optional.
+                        type: string
+                      condition:
+                        description: Which workflow ends create a ticket. Omitted defaults to ended_unresolved,
+                          so only incidents nobody resolved get one. Accepted but not yet acted on.
+                        properties:
+                          kind:
+                            description: 'Which workflow ends the action fires on: always, ended_unresolved
+                              (the incident did not resolve), root_cause_identified, remediation_applied,
+                              or severity_at_or_above (the incident''s severity is at or above min_severity).
+                              A condition given without a kind means always.'
+                            enum:
+                            - always
+                            - ended_unresolved
+                            - root_cause_identified
+                            - remediation_applied
+                            - severity_at_or_above
+                            type: string
+                          minSeverity:
+                            description: The severity floor for severity_at_or_above, on the SEV-1 to
+                              SEV-5 scale; aliases such as P1 or critical are accepted and stored as their
+                              SEV value. Required for severity_at_or_above and refused for every other
+                              kind.
+                            type: string
+                        type: object
+                      credentialRef:
+                        description: The id of an AgentOps credential in this account used to reach Jira,
+                          never the secret itself.
+                        type: string
+                      enabled:
+                        description: Whether this action is on. Defaults to false, so an action configured
+                          without it does nothing.
+                        type: boolean
+                      issueType:
+                        description: The Jira issue type to create, by name. Defaults to Task.
+                        type: string
+                      projectKey:
+                        description: The key of the Jira project the ticket is created in. Must not be
+                          blank.
+                        type: string
+                      severityPriorityMap:
+                        additionalProperties:
+                          type: string
+                        description: Maps incident severities to the Jira project's own priority names.
+                          Keys accept any alias of the SEV-1 to SEV-5 scale (such as P1 or critical) and
+                          are stored as SEV values; an unmapped severity takes the project's default priority.
+                        type: object
+                    required:
+                    - projectKey
+                    type: object
+                  slack:
+                    description: Post a message to a Slack channel when this pipeline's workflow ends.
+                      Unset means off.
+                    properties:
+                      channelId:
+                        description: The id of the Slack channel to post to. The AgentOps bot must be
+                          invited to the channel, or the post fails.
+                        type: string
+                      channelName:
+                        description: The channel's display name, shown in the UI and logs; posts always
+                          go to channel_id. Empty, the default, shows the channel id instead.
+                        type: string
+                      condition:
+                        description: Which workflow ends this action fires on. Omitted fires on every
+                          end (always). Accepted but not yet acted on.
+                        properties:
+                          kind:
+                            description: 'Which workflow ends the action fires on: always, ended_unresolved
+                              (the incident did not resolve), root_cause_identified, remediation_applied,
+                              or severity_at_or_above (the incident''s severity is at or above min_severity).
+                              A condition given without a kind means always.'
+                            enum:
+                            - always
+                            - ended_unresolved
+                            - root_cause_identified
+                            - remediation_applied
+                            - severity_at_or_above
+                            type: string
+                          minSeverity:
+                            description: The severity floor for severity_at_or_above, on the SEV-1 to
+                              SEV-5 scale; aliases such as P1 or critical are accepted and stored as their
+                              SEV value. Required for severity_at_or_above and refused for every other
+                              kind.
+                            type: string
+                        type: object
+                      connectionId:
+                        description: The integration connection to post as. Unset posts as the connection
+                          the incident was raised on when the channel is that one, else as the account's
+                          active connection for the provider.
+                        type: string
+                      enabled:
+                        description: Whether this action is on. Defaults to false, so an action configured
+                          without it does nothing.
+                        type: boolean
+                      messageTemplate:
+                        description: Optional custom text for this action's Slack message, at most 4000
+                          characters. Accepted but not yet acted on. The conclusion is posted in AgentOps'
+                          own format.
+                        maxLength: 4000
+                        type: string
+                      midLoopMaxPostsPerMoment:
+                        description: How many times each mid-loop moment may post in one workflow run,
+                          from 1 to 10. The default of 1 posts the first occurrence and stays quiet after
+                          it. Accepted but not yet acted on.
+                        maximum: 10
+                        minimum: 1
+                        type: integer
+                      midLoopMoments:
+                        description: 'Moments raised while the investigation loop is still running that
+                          should also post to this channel: fix_needs_approval and validation_failed,
+                          each listed at most once. Accepted but not yet acted on. Only the conclusion
+                          posts today, whatever this holds.'
+                        items:
+                          enum:
+                          - fix_needs_approval
+                          - validation_failed
+                          type: string
+                        type: array
+                      provider:
+                        description: The messaging provider the channel belongs to. Defaults to slack.
+                        enum:
+                        - slack
+                        - msteams
+                        type: string
+                    required:
+                    - channelId
+                    type: object
+                  webhook:
+                    description: Call an outbound webhook when this pipeline's workflow ends. Unset means
+                      off.
+                    properties:
+                      authScheme:
+                        description: 'How the call authenticates: none (the default), bearer (a bearer
+                          token), or hmac_sha256 (a signature made with a shared signing secret). Any
+                          scheme other than none requires credential_ref.'
+                        enum:
+                        - none
+                        - bearer
+                        - hmac_sha256
+                        type: string
+                      condition:
+                        description: Which workflow ends this action fires on. Omitted fires on every
+                          end (always). Accepted but not yet acted on.
+                        properties:
+                          kind:
+                            description: 'Which workflow ends the action fires on: always, ended_unresolved
+                              (the incident did not resolve), root_cause_identified, remediation_applied,
+                              or severity_at_or_above (the incident''s severity is at or above min_severity).
+                              A condition given without a kind means always.'
+                            enum:
+                            - always
+                            - ended_unresolved
+                            - root_cause_identified
+                            - remediation_applied
+                            - severity_at_or_above
+                            type: string
+                          minSeverity:
+                            description: The severity floor for severity_at_or_above, on the SEV-1 to
+                              SEV-5 scale; aliases such as P1 or critical are accepted and stored as their
+                              SEV value. Required for severity_at_or_above and refused for every other
+                              kind.
+                            type: string
+                        type: object
+                      credentialRef:
+                        description: The id of an AgentOps credential in this account holding the bearer
+                          token or signing secret, never the secret itself. Required when auth_scheme
+                          is bearer or hmac_sha256, refused when it is none.
+                        type: string
+                      enabled:
+                        description: Whether this action is on. Defaults to false, so an action configured
+                          without it does nothing.
+                        type: boolean
+                      url:
+                        description: The https URL AgentOps calls, at most 2048 characters. It must be
+                          publicly reachable (no private, loopback, or internal host) and must not embed
+                          credentials; use auth_scheme and credential_ref instead.
+                        maxLength: 2048
+                        type: string
+                    required:
+                    - url
+                    type: object
+                type: object
+              description:
+                description: Operator-facing notes about what this pipeline covers and who owns it. Never
+                  read by the engine.
+                maxLength: 2000
+                type: string
+              kbTags:
+                description: Knowledge-base tags that narrow the search of every agent run this pipeline
+                  drives, on top of the agent's own kb-tags label. Trimmed, lowercased, deduplicated and
+                  sorted on write. Empty means no flow scoping. Takes effect once search enforcement ships.
+                  At most 20.
+                items:
+                  type: string
+                maxItems: 20
+                type: array
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                maxLength: 200
+                type: string
+              orchestratedStepMaxDurationSeconds:
+                description: The wall-clock time limit, in seconds, for each orchestrated step this pipeline's
+                  workflow runs. Time spent waiting for a person does not count against it. Omitted takes
+                  the template's default of 900 seconds. Must be greater than 0 and at most 3600.
+                exclusiveMinimum: true
+                maximum: 3600
+                minimum: 0
+                type: integer
+              orchestratorBinding:
+                description: The orchestrator agent that investigates and coordinates each incident this
+                  pipeline opens.
+                properties:
+                  agentId:
+                    description: 'The id of the agent that orchestrates this pipeline''s incidents: investigates,
+                      coordinates specialists, and drives each incident to resolution.'
+                    type: string
+                required:
+                - agentId
+                type: object
+              routingRule:
+                description: 'This pipeline''s filter: a list of conditions a firing alert must satisfy
+                  to open an incident, evaluated against the normalized alert view or the raw payload.
+                  An empty condition list routes every alert reaching this pipeline''s endpoint.'
+                properties:
+                  conditions:
+                    description: The condition list a firing alert must satisfy to open an incident on
+                      this pipeline, evaluated against the normalized alert view (severity, title, status,
+                      labels) or the raw payload via a raw. dot-path. An empty list routes every alert.
+                    items:
+                      description: One {field, operator, value} row of a pipeline's filter list (wire
+                        + evaluation shape). in/not_in/contains_any/not_contains_any take a list of candidates;
+                        every other operator a scalar. Validated at the schema boundary so a nonsense
+                        row fails the write instead of coercing into a surprising match at evaluation
+                        time.
+                      properties:
+                        field:
+                          description: 'What the condition tests: severity, title, status, labels.<key>
+                            for one alert label, or raw. followed by a dot-path into the raw webhook payload.
+                            Any other name never resolves and counts as a missing field.'
+                          type: string
+                        operator:
+                          description: How field is compared with value. eq, neq, in and not_in test equality
+                            (on severity, of the normalized SEV level); contains, not_contains, contains_any
+                            and not_contains_any test substrings; gt, gte, lt and lte compare numerically
+                            when both sides are numbers, lexicographically otherwise, and by rank on severity.
+                          enum:
+                          - eq
+                          - neq
+                          - gt
+                          - gte
+                          - lt
+                          - lte
+                          - in
+                          - not_in
+                          - contains
+                          - not_contains
+                          - contains_any
+                          - not_contains_any
+                          type: string
+                        value:
+                          description: 'The value to compare against: a non-empty list for in, not_in,
+                            contains_any and not_contains_any, a single scalar for every other operator.
+                            Substring operators refuse a blank value.'
+                          x-kubernetes-preserve-unknown-fields: true
+                      required:
+                      - field
+                      - operator
+                      - value
+                      type: object
+                    type: array
+                  environment:
+                    description: 'Deprecated, superseded by conditions: honored on write only when conditions
+                      is omitted, and filled on read only when conditions has an exact legacy equivalent.
+                      Routes only alerts whose env label equals this value (labels.env eq).'
+                    type: string
+                  match:
+                    description: Whether every condition must hold (all, the default) or one is enough
+                      (any).
+                    enum:
+                    - all
+                    - any
+                    type: string
+                  missingFieldDefault:
+                    description: Whether a condition referencing a field absent from the alert is treated
+                      as matching (true) or not matching (false, the default).
+                    type: boolean
+                  routeAll:
+                    description: 'Deprecated, superseded by conditions: honored on write only when conditions
+                      is omitted, and filled on read only when conditions has an exact legacy equivalent.
+                      True routes every alert, like an empty conditions list.'
+                    type: boolean
+                  service:
+                    description: 'Deprecated, superseded by conditions: honored on write only when conditions
+                      is omitted, and filled on read only when conditions has an exact legacy equivalent.
+                      Routes only alerts whose service label equals this value (labels.service eq).'
+                    type: string
+                  severity:
+                    description: 'Deprecated, superseded by conditions: honored on write only when conditions
+                      is omitted, and filled on read only when conditions has an exact legacy equivalent.
+                      Routes only alerts of this severity, compared on the normalized SEV-1 to SEV-5 scale
+                      (severity eq).'
+                    type: string
+                  tags:
+                    additionalProperties:
+                      type: string
+                    description: 'Deprecated, superseded by conditions: honored on write only when conditions
+                      is omitted, and filled on read only when conditions has an exact legacy equivalent.
+                      Label key-value pairs an alert must all carry, each one a labels.<key> eq condition.'
+                    type: object
+                type: object
+              specialistBindings:
+                description: The specialist agents available to this pipeline's workflow. At most one
+                  enabled binding may use the reserved remediation role.
+                items:
+                  properties:
+                    agentId:
+                      description: The id of the specialist agent this binding makes available to the
+                        pipeline's workflow.
+                      type: string
+                    enabled:
+                      description: Whether this binding is offered to the workflow. A disabled binding
+                        is excluded from dispatch.
+                      type: boolean
+                    role:
+                      description: 'This binding''s role in the workflow: a catalog specialist''s domain,
+                        a custom agent''s display name, or the reserved value remediation, which the orchestrator
+                        dispatches its one remediation step to. At most one enabled binding may use the
+                        reserved value.'
+                      type: string
+                  required:
+                  - agentId
+                  - enabled
+                  - role
+                  type: object
+                type: array
+              templateKey:
+                description: 'The workflow template this pipeline runs, set at create. Omit it: a new
+                  pipeline runs incidents_investigation_loop_v1. GET /api/v1/incident-pipelines/available-templates
+                  lists what your account can use.'
+                type: string
+              triggerId:
+                description: "The id of the webhook endpoint (trigger) this pipeline receives alerts through.\
+                  \ Endpoints are never created automatically \u2014 name one that already exists, or\
+                  \ set it later before activating."
+                type: string
+              triggerRef:
+                description: 'Name of the webhook endpoint alerts reach this pipeline through, resolved
+                  against the account''s triggers. Use this rather than triggerId: a name survives recreating
+                  the endpoint and means the same thing in another account. Declaring both is refused.'
+                type: string
+            required:
+            - alertSource
+            type: object
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

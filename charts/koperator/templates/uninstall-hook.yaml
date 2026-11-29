@@ -1,0 +1,255 @@
+{{- /* The uninstall policy. The hook has its own ServiceAccount, bound to koperator's
+       Roles: an install the claim check refused never created koperator's, and the hook must still run. A
+       binding to a Role that does not exist grants nothing. The hook adds only what that RBAC lacks: stopping
+       koperator itself, and in cluster-wide mode deleting the claims. */ -}}
+{{- $clusterWide := include "koperator.clusterWide" . -}}
+{{- $hookAnnotations := dict "helm.sh/hook" "pre-delete" "helm.sh/hook-weight" "-10" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "koperator.uninstallName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.fullname" . }}-uninstall
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+rules:
+  # Scaled to zero before the policy runs, so no reconcile undoes it, and back up if the policy fails.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: [{{ include "koperator.fullname" . | quote }}]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.fullname" . }}-uninstall
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.fullname" . }}-uninstall
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.uninstallName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- if $clusterWide }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-uninstall-cluster-wide
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "koperator.scopedName" . }}-cluster-wide
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.uninstallName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- /* Koperator's cluster-wide RBAC reads Leases and writes none. In namespaces mode its Role in each
+       namespace already deletes the namespace's claim. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.scopedName" . }}-uninstall-cluster-claim
+  namespace: {{ .Values.clusterClaim.namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["koperator-cluster-claim"]
+    verbs: ["get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-uninstall-cluster-claim
+  namespace: {{ .Values.clusterClaim.namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.scopedName" . }}-uninstall-cluster-claim
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.uninstallName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "koperator.scopedName" . }}-uninstall
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+rules:
+  # Namespace claims this install still holds from namespaces mode.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["koperator-claim"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-uninstall
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "koperator.scopedName" . }}-uninstall
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.uninstallName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- else }}
+{{- range .Values.namespaces }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" $ }}-uninstall
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.scopedName" $ }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.uninstallName" $ }}
+    namespace: {{ $.Release.Namespace }}
+---
+{{- end }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "koperator.uninstallName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "0"
+    # Kept on failure, so `kubectl logs job/<name>` shows which agent failed and why.
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  # The command runs again safely; a failure is for devops to read, not to retry blindly.
+  backoffLimit: 0
+  # Within Helm's default 5m --timeout: the policy's --timeout, then at most a minute to report and 30 s
+  # to release the claims or start koperator again.
+  activeDeadlineSeconds: 285
+  template:
+    metadata:
+      labels:
+        {{- include "koperator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: koperator-uninstall
+    spec:
+      serviceAccountName: {{ include "koperator.uninstallName" . }}
+      restartPolicy: Never
+      {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: uninstall
+          image: {{ include "koperator.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - uninstall
+            - --config=/etc/koperator/config/config.yaml
+            - --policy={{ .Values.uninstall.policy }}
+            - --operator-deployment={{ .Release.Namespace }}/{{ include "koperator.fullname" . }}
+            - --timeout=180s
+          {{- $proxyEnv := include "koperator.proxyEnv" . | fromYamlArray }}
+          {{- if $proxyEnv }}
+          env:
+            {{- toYaml $proxyEnv | nindent 12 }}
+          {{- end }}
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.uninstallJob.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/koperator/config
+              readOnly: true
+            - name: credential
+              mountPath: /etc/koperator/credential
+              readOnly: true
+            {{- if .Values.caBundle.existingConfigMap }}
+            - name: ca-bundle
+              mountPath: /etc/koperator/ca
+              readOnly: true
+            {{- end }}
+      volumes:
+        # Optional, like the CA bundle: whatever an install the claim check refused lacks, the hook then has
+        # nothing to do.
+        - name: config
+          configMap:
+            name: {{ include "koperator.fullname" . }}-config
+            optional: true
+        - name: credential
+          secret:
+            secretName: {{ .Values.credential.existingSecret }}
+            optional: true
+            items:
+              - key: {{ .Values.credential.key }}
+                path: {{ .Values.credential.key }}
+        {{- if .Values.caBundle.existingConfigMap }}
+        - name: ca-bundle
+          configMap:
+            name: {{ .Values.caBundle.existingConfigMap }}
+            optional: true
+            items:
+              - key: {{ .Values.caBundle.key }}
+                path: {{ .Values.caBundle.key }}
+        {{- end }}
+      {{- with (.Values.nodeSelector | default ((.Values.global).nodeSelector | default dict)) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.tolerations | default ((.Values.global).tolerations | default list)) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

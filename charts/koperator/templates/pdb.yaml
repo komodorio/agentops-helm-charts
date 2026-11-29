@@ -1,0 +1,17 @@
+{{- if gt (int .Values.replicaCount) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "koperator.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+spec:
+  # A drain evicts one replica at a time, so a follower is always there to take the Lease.
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "koperator.selectorLabels" . | nindent 6 }}
+      # The hook Jobs' pods have the selector labels too, but not this one.
+      app.kubernetes.io/component: koperator
+{{- end }}

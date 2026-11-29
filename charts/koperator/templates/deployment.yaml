@@ -1,0 +1,149 @@
+{{- include "koperator.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "koperator.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+spec:
+  # Leader election is on: one replica works, the others wait to take over.
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  selector:
+    matchLabels:
+      {{- include "koperator.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "koperator.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "koperator.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "koperator.serviceAccountName" . }}
+      {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: koperator
+          image: {{ include "koperator.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --config=/etc/koperator/config/config.yaml
+          {{- $proxyEnv := include "koperator.proxyEnv" . | fromYamlArray }}
+          {{- /* A variable set in `env` replaces the chart's: a duplicate name is refused by server-side apply. */}}
+          {{- $own := list }}
+          {{- range .Values.env }}{{- $own = append $own .name }}{{- end }}
+          {{- $proxyEnv = append $proxyEnv (dict "name" "KOPERATOR_IMAGE" "value" (include "koperator.image" .)) }}
+          {{- $envList := list }}
+          {{- range $proxyEnv }}{{- if not (has .name $own) }}{{- $envList = append $envList . }}{{- end }}{{- end }}
+          {{- $envList = concat $envList .Values.env }}
+          {{- with $envList }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: metrics
+              containerPort: 8080
+            - name: health
+              containerPort: 8081
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            # The install command waits on this, so a slow first probe adds to every install.
+            initialDelaySeconds: 1
+            periodSeconds: 2
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/koperator/config
+              readOnly: true
+            - name: credential
+              mountPath: /etc/koperator/credential
+              readOnly: true
+            {{- if .Values.caBundle.existingConfigMap }}
+            - name: ca-bundle
+              mountPath: /etc/koperator/ca
+              readOnly: true
+            {{- end }}
+            {{- if .Values.agentChart.existingConfigMap }}
+            - name: agent-chart
+              mountPath: /etc/koperator/agent-chart
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "koperator.fullname" . }}-config
+        # A mounted file, not an env var: kubelet refreshes it in place when the key is rotated.
+        - name: credential
+          secret:
+            secretName: {{ .Values.credential.existingSecret }}
+            items:
+              - key: {{ .Values.credential.key }}
+                path: {{ .Values.credential.key }}
+        {{- if .Values.caBundle.existingConfigMap }}
+        - name: ca-bundle
+          configMap:
+            name: {{ .Values.caBundle.existingConfigMap }}
+            items:
+              - key: {{ .Values.caBundle.key }}
+                path: {{ .Values.caBundle.key }}
+        {{- end }}
+        {{- if .Values.agentChart.existingConfigMap }}
+        - name: agent-chart
+          configMap:
+            name: {{ .Values.agentChart.existingConfigMap }}
+            items:
+              - key: {{ .Values.agentChart.key }}
+                path: {{ .Values.agentChart.key }}
+        {{- end }}
+      {{- with (.Values.nodeSelector | default ((.Values.global).nodeSelector | default dict)) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.tolerations | default ((.Values.global).tolerations | default list)) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml .Values.topologySpreadConstraints | nindent 8 }}
+      {{- else if gt (int .Values.replicaCount) 1 }}
+      # Soft: a single-node cluster still schedules every replica.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "koperator.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: koperator
+      {{- end }}

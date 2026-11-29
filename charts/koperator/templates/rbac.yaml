@@ -1,0 +1,195 @@
+{{- /* Namespaces mode: write access is namespace-scoped only: one Role per managed
+       namespace, with only the verbs koperator needs. */ -}}
+{{- if include "koperator.clusterWide" . }}
+{{- /* Cluster-wide mode: the same verbs in every namespace, without Roles, RoleBindings and
+       Lease writes, which koperator never needs. RBAC cannot leave out the denied namespaces: koperator
+       keeps out of them itself. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "koperator.scopedName" . }}-cluster-wide
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # The native autoscaler writes replicas through the scale subresource, under its own field manager.
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "update", "patch"]
+  # Secrets include Helm release Secrets, relabelled on adoption. Koperator watches Secrets and
+  # ServiceAccounts it did not create as metadata only.
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "secrets", "serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["keda.sh"]
+    resources: ["scaledobjects", "triggerauthentications"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["resourcequotas", "pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list", "watch"]
+  # A desired agent in a namespace that does not exist is refused, not applied, unless createNamespaces.
+  # `create` cannot be limited to names: koperator itself never creates a denied namespace.
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: {{ ternary (list "get" "create") (list "get") .Values.createNamespaces | toJson }}
+  # The claims of other koperators.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-cluster-wide
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "koperator.scopedName" . }}-cluster-wide
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- else }}
+{{- range .Values.namespaces }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.scopedName" $ }}
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # The native autoscaler writes replicas through the scale subresource, under its own field manager.
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "update", "patch"]
+  # Secrets include Helm release Secrets, relabelled on adoption. Koperator watches Secrets and
+  # ServiceAccounts it did not create as metadata only.
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "secrets", "serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["keda.sh"]
+    resources: ["scaledobjects", "triggerauthentications"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  # The status pass: rollout progress, failure reasons and their log tail, quota headroom.
+  # The log tail is redacted and truncated before it leaves the cluster.
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["resourcequotas", "pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" $ }}
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.scopedName" $ }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+---
+{{- end }}
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.fullname" . }}-leader-election
+  namespace: {{ include "koperator.leaderElectionNamespace" . }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.fullname" . }}-leader-election
+  namespace: {{ include "koperator.leaderElectionNamespace" . }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.fullname" . }}-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- /* The only cluster-scoped grants, both read-only and pinned by name: the KEDA CRDs (to report
+       the KEDA version) and the kube-system namespace (its UID is the cluster id). */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "koperator.scopedName" . }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    resourceNames: ["scaledobjects.keda.sh", "triggerauthentications.keda.sh"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "koperator.scopedName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}

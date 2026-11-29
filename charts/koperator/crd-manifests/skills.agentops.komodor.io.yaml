@@ -1,0 +1,194 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: skills.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: Skill
+    listKind: SkillList
+    plural: skills
+    singular: skill
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "Skill declares an AgentOps skill as a Kubernetes resource. The account it belongs\
+          \ to comes from the namespace: the cluster install running there binds this namespace to one\
+          \ AgentOps account, and spec.name identifies the resource within it. metadata.name is a cluster-local\
+          \ identifier and means nothing to AgentOps. AgentOps remains the validator \u2014 a spec this\
+          \ schema accepts may still be rejected, and the reason appears on the Synced condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this Skill. A field set here is reasserted on every
+              resync, so an out-of-band change to it is corrected; a field left unset is left to AgentOps.
+            properties:
+              agentBindings:
+                description: 'The agents this skill is attached to. Given as a set: an agent listed here
+                  is attached (and repinned to match), an agent removed is detached. Each entry names
+                  the agent by its id_slug or AgentOps agent id and may pin a published version number;
+                  omit pinVersion to track the latest. Bindings created by promoting a discovered skill
+                  (claim) are never touched. Unset leaves the current bindings in place; an empty list
+                  detaches every declared one.'
+                items:
+                  properties:
+                    agent:
+                      description: The agent to attach this skill to, by its id_slug or its AgentOps agent
+                        id.
+                      type: string
+                    pinVersion:
+                      description: Pin the agent to this published version number of the skill. Unset
+                        tracks the latest published version.
+                      type: integer
+                  required:
+                  - agent
+                  type: object
+                type: array
+              content:
+                description: The skill's SKILL.md Markdown body, at most 64 KB. Setting it publishes a
+                  new immutable skill version (version 1 on create), and a description in its YAML frontmatter
+                  replaces the skill's description.
+                type: string
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              description:
+                description: A short summary of what the skill is for, at most 1024 characters. A description
+                  in the content's YAML frontmatter takes precedence over this one.
+                type: string
+              labels:
+                additionalProperties:
+                  type: string
+                description: Key-value labels on the skill that access grants can select on. Keys and
+                  values are lowercased and must be 1-63 characters of lowercase letters, digits, '.',
+                  '_' or '-', starting and ending with a letter or digit.
+                type: object
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                type: string
+              resources:
+                description: "The supporting files of the skill folder, beside SKILL.md \u2014 each entry\
+                  \ a path relative to the folder exactly as the body links to it (references/runbook.md,\
+                  \ scripts/deploy.sh, assets/table.csv), its content inline, and executable set on a\
+                  \ script the skill tells the agent to run. The agent gets the folder on disk with those\
+                  \ exact paths. Given as the whole folder: what is listed here is what the skill serves.\
+                  \ Unset leaves the current files in place; an empty list removes every one of them."
+                items:
+                  properties:
+                    content:
+                      description: The file's text; binary files are not carried.
+                      type: string
+                    executable:
+                      description: Restore the executable bit when materializing (scripts).
+                      type: boolean
+                    path:
+                      description: Path relative to the skill folder, e.g. 'references/api.md' or 'scripts/run.sh'.
+                      type: string
+                  required:
+                  - path
+                  type: object
+                type: array
+              tags:
+                description: 'Free-form tags on the skill: at most 20, each non-blank and at most 50 characters.'
+                items:
+                  type: string
+                type: array
+            type: object
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,455 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: guardrails.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: Guardrail
+    listKind: GuardrailList
+    plural: guardrails
+    singular: guardrail
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "Guardrail declares an AgentOps guardrail as a Kubernetes resource. The account it\
+          \ belongs to comes from the namespace: the cluster install running there binds this namespace\
+          \ to one AgentOps account, and spec.name identifies the resource within it. metadata.name is\
+          \ a cluster-local identifier and means nothing to AgentOps. AgentOps remains the validator \u2014\
+          \ a spec this schema accepts may still be rejected, and the reason appears on the Synced condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this Guardrail. A field set here is reasserted on
+              every resync, so an out-of-band change to it is corrected; a field left unset is left to
+              AgentOps.
+            properties:
+              agentIds:
+                description: Ids of the agents this guardrail covers. An agent named here or matching
+                  the agent labels is covered; leaving both empty covers every agent in the account, plus
+                  calls that carry no agent identity.
+                items:
+                  type: string
+                type: array
+              agentLabels:
+                additionalProperties:
+                  type: string
+                description: Labels an agent must carry, every key with exactly this value, to be covered.
+                  An agent matching these or named in the agent ids is covered; leaving both empty covers
+                  every agent in the account.
+                type: object
+              criteria:
+                description: 'The predicates that decide whether this guardrail applies to an action:
+                  any one matching is enough. At least one is required, and each must be a shape this
+                  guardrail''s gate takes.'
+                items:
+                  description: "One predicate decided by comparing text: which tools, and optionally which\
+                    \ arguments. A criterion decides nothing on its own \u2014 the gate, the audience\
+                    \ and the action belong to the guardrail. **Any** criterion matching means the guardrail\
+                    \ applies, while the conditions *within* one criterion must all hold, so an either/or\
+                    \ is two criteria and a narrowing is two conditions. One deterministic predicate over\
+                    \ a model request's content \u2014 gate #3's counterpart to PatternCriterionModel,\
+                    \ with conditions in place of tool globs since a model request has no tool name to\
+                    \ match. conditions is non-empty by contract, and the reason is sharper than at gate\
+                    \ #1: a tool-call criterion is anchored by its tool patterns, so dropping its conditions\
+                    \ widens it to the tool, while a model-request criterion has no such anchor and would\
+                    \ cover the account's entire LLM traffic. variant is tagged distinctly from PatternCriterionModel\
+                    \ (content_pattern rather than pattern) so the two shapes can share one discriminated\
+                    \ union on the wire; both are CriterionVariant.PATTERN underneath, which is why the\
+                    \ gate \u2014 not the tag \u2014 is what decides which of them a guardrail may hold.\
+                    \ One deterministic predicate over what a tool returned \u2014 gate #2's counterpart\
+                    \ to PatternCriterionModel, with the anchoring inverted. content_conditions is non-empty\
+                    \ by contract and tool_patterns is optional, the reverse of gate #1. Each gate's anchor\
+                    \ is the thing it exists to talk about \u2014 which action at a call, what came back\
+                    \ at a response \u2014 and the inversion is what lets one rule cover every tool the\
+                    \ account has. Empty tool_patterns means *any tool*, which at gate #1 would be a rule\
+                    \ its author never meant. variant is tagged distinctly (response_pattern) for the\
+                    \ reason ModelRequestPatternCriterionModel is: all three are CriterionVariant.PATTERN\
+                    \ underneath, so the tag is what lets one discriminated union carry them and the *gate*\
+                    \ is what decides which a guardrail may hold. One deterministic predicate over what\
+                    \ a model produced \u2014 gate #4's counterpart to ToolResponsePatternCriterionModel,\
+                    \ minus the tool. The conditions are the whole predicate, and there is deliberately\
+                    \ no second field: this gate has no tools to glob and no parts to address, so a criterion\
+                    \ here is anchored by its conditions alone. extra=\"forbid\" is what turns a tool_patterns\
+                    \ key copied over from the gate above into a 422 that names the shape, rather than\
+                    \ a field silently ignored by an evaluator that has no tool to compare it to. variant\
+                    \ is tagged completion_pattern for the reason the other two pattern shapes are tagged:\
+                    \ all four are CriterionVariant.PATTERN underneath, so the tag is what lets one discriminated\
+                    \ union carry them and the *gate* is what decides which a guardrail may hold. One\
+                    \ deterministic predicate over an arriving trigger payload \u2014 gate #0's counterpart\
+                    \ to ModelResponsePatternCriterionModel, and the same shape for a different reason.\
+                    \ There the gate has nothing to narrow by; here the obvious narrowing \u2014 a payload\
+                    \ key \u2014 is left out because a payload's keys are the *sender's* schema, so the\
+                    \ same rule would mean something different per webhook. extra=\"forbid\" is what turns\
+                    \ a tool_patterns key copied down from another gate into a 422 naming the shape, rather\
+                    \ than a field an evaluator with no tool would silently ignore. variant is tagged\
+                    \ agent_start_pattern for the reason the other pattern shapes are tagged: all of them\
+                    \ are CriterionVariant.PATTERN underneath, so the tag is what lets one discriminated\
+                    \ union carry them and the *gate* is what decides which a guardrail may hold. One\
+                    \ predicate a **model** decides: a stated policy, and the model that judges it. Carries\
+                    \ none of the pattern fields, and that is why the criterion is a union rather than\
+                    \ one model with a nullable half. It is also gate-independent: \"no customer identifiers\
+                    \ leave the account\" reads the same in front of a tool call as in front of a model\
+                    \ request. model is the wire name of one of *this account's* selectable models (GET\
+                    \ /llm-providers/selectable), and it is part of the rule rather than platform configuration\
+                    \ because the judge is shown the very content the policy exists to contain. That the\
+                    \ account can actually reach the name is checked when the rule is written \u2014 a\
+                    \ typo caught here is a 422 on a form, and the same typo caught at enforcement time\
+                    \ is a control that refuses everything it covers."
+                  properties:
+                    argConditions:
+                      description: Conditions on the tool call's top-level arguments, all of which must
+                        hold. A condition on an argument the call does not carry is false. Empty means
+                        the tool match alone decides.
+                      items:
+                        description: One condition on a tool call's arguments.
+                        properties:
+                          arg:
+                            description: Top-level argument name to test.
+                            maxLength: 200
+                            minLength: 1
+                            type: string
+                          op:
+                            description: "How an argument condition compares. A closed set of operators\
+                              \ rather than an expression language: a condition is always <arg> <op> <value>,\
+                              \ with no composition, precedence or negation for a reader to unpick, which\
+                              \ is the property a security control needs and a mini-DSL loses on its second\
+                              \ release. EQUALS and ONE_OF are exact; CONTAINS is a case-insensitive substring,\
+                              \ because the motivating rule is \"the statement contains DROP\" and a control\
+                              \ `drop` slips past is not one an operator would call working. MATCHES is\
+                              \ a glob over the whole value. REGEX is the one operator whose *value* is\
+                              \ itself expressive. It is here because the conditions operators actually\
+                              \ ask for \u2014 a DROP of any table, an ARN outside their own account \u2014\
+                              \ are not reachable by glob, and the alternative was authors approximating\
+                              \ them with contains and getting a broader rule than they read. It carries\
+                              \ a cost the others do not: a pattern can be slow enough to matter, so it\
+                              \ is compiled where it is authored and bounded where it is evaluated. DETECTS\
+                              \ is the one operator whose *value* is a name rather than a comparand: it\
+                              \ names a detector, and what that detector means lives in agentops_shared.infra.detectors\
+                              \ \u2014 a pattern, a threshold, and usually a checksum the author would\
+                              \ not have written into a regex. It is a **guardrail-only** operator: an\
+                              \ action permission is evaluated inside the agent, which has no catalogue\
+                              \ to resolve one against, so authoring refuses it there."
+                            enum:
+                            - equals
+                            - one_of
+                            - contains
+                            - matches
+                            - regex
+                            - detects
+                            type: string
+                          value:
+                            description: 'What the operator compares against, as text: one value for equals,
+                              contains and matches (a glob), a list of values for one_of, a non-empty
+                              regular expression for regex, or a detector name such as credit_card for
+                              detects.'
+                            x-kubernetes-preserve-unknown-fields: true
+                        required:
+                        - arg
+                        - op
+                        type: object
+                      type: array
+                    conditions:
+                      description: Conditions on the model request's content, all of which must hold;
+                        each holds when any one text of its part matches. At least one is required.
+                      items:
+                        description: "One condition on a model request's content \u2014 gate #3's counterpart\
+                          \ to ArgConditionModel, with a closed part in place of an argument name since\
+                          \ a model request has no tool-defined vocabulary to name."
+                        properties:
+                          op:
+                            description: "How an argument condition compares. A closed set of operators\
+                              \ rather than an expression language: a condition is always <arg> <op> <value>,\
+                              \ with no composition, precedence or negation for a reader to unpick, which\
+                              \ is the property a security control needs and a mini-DSL loses on its second\
+                              \ release. EQUALS and ONE_OF are exact; CONTAINS is a case-insensitive substring,\
+                              \ because the motivating rule is \"the statement contains DROP\" and a control\
+                              \ `drop` slips past is not one an operator would call working. MATCHES is\
+                              \ a glob over the whole value. REGEX is the one operator whose *value* is\
+                              \ itself expressive. It is here because the conditions operators actually\
+                              \ ask for \u2014 a DROP of any table, an ARN outside their own account \u2014\
+                              \ are not reachable by glob, and the alternative was authors approximating\
+                              \ them with contains and getting a broader rule than they read. It carries\
+                              \ a cost the others do not: a pattern can be slow enough to matter, so it\
+                              \ is compiled where it is authored and bounded where it is evaluated. DETECTS\
+                              \ is the one operator whose *value* is a name rather than a comparand: it\
+                              \ names a detector, and what that detector means lives in agentops_shared.infra.detectors\
+                              \ \u2014 a pattern, a threshold, and usually a checksum the author would\
+                              \ not have written into a regex. It is a **guardrail-only** operator: an\
+                              \ action permission is evaluated inside the agent, which has no catalogue\
+                              \ to resolve one against, so authoring refuses it there."
+                            enum:
+                            - equals
+                            - one_of
+                            - contains
+                            - matches
+                            - regex
+                            - detects
+                            type: string
+                          part:
+                            description: "Which part of an outbound model request a condition reads. A\
+                              \ closed set, unlike gate #1's free-form argument name: a tool's arguments\
+                              \ are the tool author's vocabulary and we cannot enumerate them, while a\
+                              \ model request has a shape every provider shares. Naming the part is what\
+                              \ keeps a rule meaning one thing \u2014 \"no card numbers in what the user\
+                              \ sent\" and \"no card numbers anywhere in the request\" are different controls,\
+                              \ and a criterion that silently meant the wider one would over-refuse. SYSTEM\
+                              \ is separate from MESSAGES because the two differ in who wrote them: a\
+                              \ system prompt is the operator's own text, message content is whatever\
+                              \ reached the agent. A jailbreak rule pointed at everything would fire on\
+                              \ the system prompt that describes what to refuse."
+                            enum:
+                            - messages
+                            - system
+                            type: string
+                          value:
+                            description: 'What the operator compares against, as text: one value for equals,
+                              contains and matches (a glob), a list of values for one_of, a non-empty
+                              regular expression for regex, or a detector name such as credit_card for
+                              detects.'
+                            x-kubernetes-preserve-unknown-fields: true
+                        required:
+                        - op
+                        - part
+                        type: object
+                      minItems: 1
+                      type: array
+                    contentConditions:
+                      description: Conditions on the inspected text (what the tool or model returned,
+                        or the payload starting the run), all of which must hold. At least one is required.
+                      items:
+                        description: "One condition on content coming back \u2014 the counterpart to ArgConditionModel\
+                          \ on both inbound gates, and the only shape with **no subject** to name. A tool\
+                          \ call has arguments the tool's author named and a model request has parts distinguished\
+                          \ by who wrote them; what arrives on the way back is one thing, the text the\
+                          \ agent is about to read. Shared by gates #2 and #4 rather than copied, because\
+                          \ what differs between them is where the text came from \u2014 which the criterion\
+                          \ states, not the condition."
+                        properties:
+                          op:
+                            description: "How an argument condition compares. A closed set of operators\
+                              \ rather than an expression language: a condition is always <arg> <op> <value>,\
+                              \ with no composition, precedence or negation for a reader to unpick, which\
+                              \ is the property a security control needs and a mini-DSL loses on its second\
+                              \ release. EQUALS and ONE_OF are exact; CONTAINS is a case-insensitive substring,\
+                              \ because the motivating rule is \"the statement contains DROP\" and a control\
+                              \ `drop` slips past is not one an operator would call working. MATCHES is\
+                              \ a glob over the whole value. REGEX is the one operator whose *value* is\
+                              \ itself expressive. It is here because the conditions operators actually\
+                              \ ask for \u2014 a DROP of any table, an ARN outside their own account \u2014\
+                              \ are not reachable by glob, and the alternative was authors approximating\
+                              \ them with contains and getting a broader rule than they read. It carries\
+                              \ a cost the others do not: a pattern can be slow enough to matter, so it\
+                              \ is compiled where it is authored and bounded where it is evaluated. DETECTS\
+                              \ is the one operator whose *value* is a name rather than a comparand: it\
+                              \ names a detector, and what that detector means lives in agentops_shared.infra.detectors\
+                              \ \u2014 a pattern, a threshold, and usually a checksum the author would\
+                              \ not have written into a regex. It is a **guardrail-only** operator: an\
+                              \ action permission is evaluated inside the agent, which has no catalogue\
+                              \ to resolve one against, so authoring refuses it there."
+                            enum:
+                            - equals
+                            - one_of
+                            - contains
+                            - matches
+                            - regex
+                            - detects
+                            type: string
+                          value:
+                            description: 'What the operator compares against, as text: one value for equals,
+                              contains and matches (a glob), a list of values for one_of, a non-empty
+                              regular expression for regex, or a detector name such as credit_card for
+                              detects.'
+                            x-kubernetes-preserve-unknown-fields: true
+                        required:
+                        - op
+                        type: object
+                      minItems: 1
+                      type: array
+                    model:
+                      description: Which of this account's models answers it.
+                      maxLength: 200
+                      minLength: 1
+                      type: string
+                    policy:
+                      description: What the model is asked to decide, in plain language.
+                      maxLength: 2000
+                      minLength: 1
+                      type: string
+                    timeoutSeconds:
+                      description: How long this policy may hold the gate open before it counts as unanswered.
+                      exclusiveMinimum: true
+                      maximum: 30.0
+                      minimum: 0
+                      type: number
+                    toolPatterns:
+                      description: Case-sensitive glob patterns naming the tools this criterion covers;
+                        any one matching is enough. Required on a pattern criterion; on a response_pattern
+                        criterion, empty means any tool.
+                      items:
+                        type: string
+                      type: array
+                    variant:
+                      description: 'Which criterion shape this is, and so which gate it can serve: pattern
+                        (tool_call), content_pattern (model_request), response_pattern (tool_response),
+                        completion_pattern (model_response), agent_start_pattern (agent_start), or judged
+                        (any gate). Omitted means pattern.'
+                      type: string
+                  type: object
+                minItems: 1
+                type: array
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              description:
+                description: Operator-facing notes about what this guardrail is for. Never consulted when
+                  the guardrail is enforced.
+                maxLength: 2000
+                type: string
+              isEnabled:
+                description: Whether this guardrail is enforced. A disabled guardrail is kept but never
+                  applied. Defaults to true.
+                type: boolean
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                maxLength: 120
+                minLength: 1
+                type: string
+              outcome:
+                description: "What a boundary does about a covered call. It lives in the contract rather\
+                  \ than inside governance because the boundary *acts* on it: the seam has to tell a refusal\
+                  \ from an observation, and a string literal at that branch is the one place this vocabulary\
+                  \ could silently fork. Governance still owns which outcome a given call gets. Every\
+                  \ value names the call's fate, and nothing else \u2014 the disposition axis. Recording\
+                  \ is not one of them: every decision is audited whatever the outcome, so a value meaning\
+                  \ \"record it\" would name a side effect the others share. BLOCK and HOLD are **terminal**\
+                  \ \u2014 the call ends there, one of them decides, and every other rule covering the\
+                  \ call is moot. REDACT and ALLOW are not: the call proceeds, and redactions *accumulate*\
+                  \ \u2014 two rules removing two different values is not a contest between them, so where\
+                  \ several rules cover one call, a terminal outcome beats any non-terminal one and every\
+                  \ covering redaction applies. That two-tier reading, not a single severity order, is\
+                  \ what the values admit: ordering redact against allow would pick a winner where both\
+                  \ are meant to happen. HOLD is this enum's only \"a person decides\" value, and it is\
+                  \ refuse-now: the boundary declines the call, registers an approval, and something must\
+                  \ come back and attempt it again. The wait-here version of that \u2014 the agent's own\
+                  \ process stopping on the call, asking, and either running it or being told why not\
+                  \ \u2014 is an action_permissions row with outcome ask, which is a different entity\
+                  \ with its own vocabulary. It is not a value here because nothing at this boundary carries\
+                  \ it out: a guardrail is what an agent cannot opt out of, and an in-process pause is\
+                  \ by construction something it can."
+                enum:
+                - block
+                - allow
+                - hold
+                - redact
+                type: string
+            required:
+            - criteria
+            type: object
+            x-kubernetes-validations:
+            - message: "criteria: every criterion needs its own shape's fields \u2014 toolPatterns for\
+                \ a pattern criterion, policy and model for a judged one. One carrying neither matches\
+                \ nothing"
+              rule: self.criteria.all(c, has(c.policy) || has(c.model) || has(c.toolPatterns))
+            - message: 'criteria: a judged criterion carries policy and model (optionally timeoutSeconds);
+                a pattern criterion carries toolPatterns and argConditions. Mixing the two shapes in one
+                criterion means neither'
+              rule: self.criteria.all(c, (has(c.policy) == has(c.model)) && !(has(c.policy) && has(c.toolPatterns)))
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

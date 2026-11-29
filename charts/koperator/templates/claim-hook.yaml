@@ -1,0 +1,211 @@
+{{- /* Namespace and cluster claims. The hook runs before the chart's Roles
+       exist, so it brings its own, with a lower weight. On an upgrade of koperator it runs as koperator's
+       ServiceAccount, whose Roles from the previous release still reach the namespaces this upgrade removes.
+       A parent chart's upgrade can be koperator's first install, with no such account yet: then it brings
+       its own, as an install does. */ -}}
+{{- $upgradesKoperator := and .Release.IsUpgrade (lookup "v1" "ServiceAccount" .Release.Namespace (include "koperator.serviceAccountName" .)) -}}
+{{- $jobServiceAccount := ternary (include "koperator.serviceAccountName" .) (include "koperator.claimName" .) (not (empty $upgradesKoperator)) -}}
+{{- $clusterWide := include "koperator.clusterWide" . -}}
+{{- $hookAnnotations := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-weight" "-10" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" -}}
+{{- if empty $upgradesKoperator }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "koperator.claimName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+---
+{{- end }}
+{{- /* Both modes read the cluster claim; a cluster-wide install writes it, and either mode deletes one it
+       no longer holds or that devops forced. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.scopedName" . }}-cluster-claim
+  namespace: {{ .Values.clusterClaim.namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+rules:
+  {{- if $clusterWide }}
+  # `create` cannot be limited to one name.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  {{- end }}
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["koperator-cluster-claim"]
+    verbs: ["get", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-cluster-claim
+  namespace: {{ .Values.clusterClaim.namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.scopedName" . }}-cluster-claim
+subjects:
+  - kind: ServiceAccount
+    name: {{ $jobServiceAccount }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- if $clusterWide }}
+{{- /* A cluster-wide install checks that no other install holds a namespace, and deletes its own namespace
+       claims from namespaces mode and the stale ones devops forced. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "koperator.scopedName" . }}-claim
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["list"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["koperator-claim"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-claim
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "koperator.scopedName" . }}-claim
+subjects:
+  - kind: ServiceAccount
+    name: {{ $jobServiceAccount }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- else }}
+{{- range .Values.namespaces }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.scopedName" $ }}-claim
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+rules:
+  # `create` cannot be limited to one name.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["koperator-claim"]
+    # delete undoes this run's claims when a later one fails.
+    verbs: ["get", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" $ }}-claim
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.scopedName" $ }}-claim
+subjects:
+  - kind: ServiceAccount
+    name: {{ $jobServiceAccount }}
+    namespace: {{ $.Release.Namespace }}
+---
+{{- end }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "koperator.claimName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    # Kept on failure, so `kubectl logs job/<name>` shows which namespace is taken and by whom.
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  # A refused claim fails the same way on every retry.
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        {{- include "koperator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: koperator-claim
+    spec:
+      serviceAccountName: {{ $jobServiceAccount }}
+      restartPolicy: Never
+      {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: claim
+          image: {{ include "koperator.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - claim
+            - --holder={{ include "koperator.holder" . }}
+            - --namespaces={{ join "," .Values.namespaces }}
+            - --cluster-namespace={{ .Values.clusterClaim.namespace }}
+            - --force-claim={{ join "," .Values.forceClaim }}
+            - --previous-config=/etc/koperator/previous/config.yaml
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.claimJob.resources | nindent 12 }}
+          volumeMounts:
+            - name: previous-config
+              mountPath: /etc/koperator/previous
+              readOnly: true
+      volumes:
+        # The release's ConfigMap is still the previous one while pre-upgrade hooks run; absent on install.
+        - name: previous-config
+          configMap:
+            name: {{ include "koperator.fullname" . }}-config
+            optional: true
+      {{- with (.Values.nodeSelector | default ((.Values.global).nodeSelector | default dict)) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.tolerations | default ((.Values.global).tolerations | default list)) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

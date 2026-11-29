@@ -1,0 +1,217 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: webhooktriggers.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: WebhookTrigger
+    listKind: WebhookTriggerList
+    plural: webhooktriggers
+    singular: webhooktrigger
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "WebhookTrigger declares an AgentOps webhook trigger as a Kubernetes resource. The\
+          \ account it belongs to comes from the namespace: the cluster install running there binds this\
+          \ namespace to one AgentOps account, and spec.name identifies the resource within it. metadata.name\
+          \ is a cluster-local identifier and means nothing to AgentOps. AgentOps remains the validator\
+          \ \u2014 a spec this schema accepts may still be rejected, and the reason appears on the Synced\
+          \ condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this WebhookTrigger. A field set here is reasserted
+              on every resync, so an out-of-band change to it is corrected; a field left unset is left
+              to AgentOps.
+            properties:
+              alert:
+                description: 'How AgentOps reads alerts from this endpoint''s payloads: the provider whose
+                  format they follow, plus optional template overrides for fields the payload carries
+                  elsewhere. {$.path} is read against each alert of an alerts[] envelope, so {$.fingerprint}
+                  rather than alerts[].fingerprint.'
+                properties:
+                  dedupKeyField:
+                    description: Template for the value that correlates repeat fires of the same alert
+                      into one incident, e.g. {$.labels.service}-{$.fingerprint}. Unset uses the provider
+                      preset's key. Every variable must be an exact path, {$.a.b}, read in the alert itself;
+                      {a.b} and {name} are refused, because a name found on the opening alert but not
+                      the closing one would split the incident. A variable the alert does not carry falls
+                      back to the provider preset. A value without braces is a deprecated bare path, stored
+                      as {$.path}.
+                    type: string
+                  provider:
+                    description: 'Which alerting provider''s payload format this endpoint receives: datadog,
+                      grafana, alertmanager, pagerduty, opsgenie or generic. Its preset decides how alerts
+                      are read from each payload, including the recovery signal that resolves an incident;
+                      any other value is read with the generic preset.'
+                    type: string
+                  severityField:
+                    description: 'Template, one variable and no other text (e.g. {$.labels.severity}),
+                      for the alert''s severity. Unset uses the provider preset''s severity. A template
+                      is text with {variables} read from the alert payload: {$.a.b} reads exactly that
+                      path in the alert, while {a.b} or {name} also looks in the whole payload and, for
+                      a bare name, at the one key with that name. A variable the alert does not carry
+                      falls back to the provider preset. A value without braces is a deprecated bare path,
+                      stored as {$.path}.'
+                    type: string
+                  titleField:
+                    description: 'Template for the incident''s title, e.g. {resourceName} ({namespace}):
+                      {issueDetails}; cut at 512 characters. Unset uses the provider preset''s title.
+                      A template is text with {variables} read from the alert payload: {$.a.b} reads exactly
+                      that path in the alert, while {a.b} or {name} also looks in the whole payload and,
+                      for a bare name, at the one key with that name. A variable the alert does not carry
+                      falls back to the provider preset. A value without braces is a deprecated bare path,
+                      stored as {$.path}.'
+                    type: string
+                  transitionField:
+                    description: 'Template, one variable and no other text (e.g. {$.state}), for the value
+                      that signals the alert has resolved; resolved, ok, recovered, normal, closed, close,
+                      resolve and delete all count as a recovery. Unset uses the provider preset''s signal.
+                      A template is text with {variables} read from the alert payload: {$.a.b} reads exactly
+                      that path in the alert, while {a.b} or {name} also looks in the whole payload and,
+                      for a bare name, at the one key with that name. A variable the alert does not carry
+                      falls back to the provider preset. A value without braces is a deprecated bare path,
+                      stored as {$.path}.'
+                    type: string
+                required:
+                - provider
+                type: object
+              captureSamples:
+                description: Whether to keep the 50 most recent inbound payloads, with auth headers stripped
+                  and bodies over 8 KB truncated, for debugging the endpoint. Defaults to true.
+                type: boolean
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              description:
+                description: Operator-facing notes about what sends to this endpoint and who owns it.
+                  Never read when a delivery is handled.
+                type: string
+              header:
+                description: 'The request header that carries this endpoint''s token when webhook_type
+                  is token; a sender that cannot set custom headers may send the token as Authorization:
+                  Bearer instead. The bearer and github types always read their own header (Authorization
+                  and X-Hub-Signature-256).'
+                type: string
+              isEnabled:
+                description: Whether the endpoint accepts deliveries. A disabled endpoint answers every
+                  inbound request with not found. Defaults to true.
+                type: boolean
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                type: string
+              webhookType:
+                description: 'How inbound requests are authenticated: token checks this endpoint''s own
+                  token in header, bearer checks it in Authorization: Bearer, and github verifies an HMAC-SHA256
+                  signature of the body in X-Hub-Signature-256 against a signing secret the sender shares.
+                  Defaults to token.'
+                enum:
+                - token
+                - github
+                - bearer
+                type: string
+            type: object
+            x-kubernetes-validations:
+            - message: "webhookType: only 'token' is declarable today. 'github' verifies against a signing\
+                \ secret this schema has no single-field call to project, and 'bearer' would silently\
+                \ disagree with a declared default header \u2014 both stay UI-managed."
+              rule: '!has(self.webhookType) || self.webhookType == ''token'''
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

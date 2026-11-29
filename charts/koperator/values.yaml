@@ -1,0 +1,303 @@
+# Koperator chart values. The keys from `controlPlane` to `leaderElection` are koperator's own config;
+# the chart renders them into a ConfigMap and passes it as --config. values.schema.json is generated
+# from koperator's config schema, so a wrong value fails at helm install.
+
+# Read only by a parent chart's `condition:`, such as the AgentOps on-prem umbrella. Ignored when this
+# chart is installed on its own.
+enabled: true
+
+# Set by a parent chart that creates `namespaces` in a hook that runs before koperator's own hooks, such
+# as the AgentOps on-prem umbrella. Skips the install-time check that each one already exists.
+namespacesCreatedByParent: false
+
+# ---------------------------------------------------------------------------------------
+# koperator config
+# ---------------------------------------------------------------------------------------
+
+controlPlane:
+  # Required. The AgentOps control plane, for example https://agentops.komodor.com. HTTPS only, unless
+  # allowInClusterHttp. Rendered as a template, so a parent chart can name its own release namespace.
+  url: ""
+  # Allows http:// to an AgentOps Service in this cluster, named <service>.<namespace>.svc (or under
+  # .svc.cluster.local), for koperator installed beside AgentOps. The install key then travels
+  # unencrypted on the pod network; no proxy is used for that call.
+  allowInClusterHttp: false
+
+credential:
+  # Required. A Secret in the release namespace that holds the install key AgentOps showed you once.
+  # The chart never takes the key as a value: it would land in shell history and in the release.
+  #   kubectl -n agentops create secret generic koperator-credential --from-literal=key='<install key>'
+  existingSecret: ""
+  key: key
+
+# Required. Koperator manages agents in these namespaces only, and gets a Role in each. They must
+# exist, unless createNamespaces. One koperator per namespace (see forceClaim).
+# ["*"] is cluster-wide mode: every namespace that is not denied, including namespaces created later,
+# with a ClusterRole instead of the Roles, and this koperator must be the only one in the cluster.
+#   --set-json 'namespaces=["*"]'
+namespaces: []
+
+# Namespaces koperator never manages, in either mode. kube-system, kube-public, kube-node-lease and the
+# release namespace are always denied. A namespace may not be both here and in `namespaces`.
+deniedNamespaces: []
+
+# Off: koperator never creates a namespace, and refuses an agent in one that does not exist. On, it gets
+# `create` on Namespaces (RBAC cannot limit `create` to names) and creates only the ones it may manage:
+# in namespaces mode a pre-install/pre-upgrade hook creates the listed ones, before the Roles go in; in
+# cluster-wide mode koperator creates a namespace that is not denied when an agent is deployed to it.
+# It never creates a denied namespace, and never deletes one it created.
+createNamespaces: false
+
+# The Lease a cluster-wide koperator holds, so that no other koperator manages a namespace of the
+# cluster. Every koperator in a cluster must use the same namespace, or they cannot see each other.
+clusterClaim:
+  namespace: kube-system
+
+# Limits on what AgentOps may deploy. Koperator refuses a spec outside them with guardrail_refused.
+guardrails:
+  # Kubernetes quantities. Empty means no ceiling.
+  maxCpu: ""
+  maxMemory: ""
+  # null means no ceiling.
+  maxReplicas: null
+  # always_on, scale_to_zero, pod_per_run.
+  runBehaviours: []
+  # Registry hosts and paths, for example ghcr.io/acme. Empty allows all.
+  registries: []
+  # Spec fields developers may set, to narrow the allowlist. Empty allows the whole allowlist.
+  # The README lists the fields.
+  allowedFields: []
+
+# What `helm uninstall` does to the agents, in a pre-delete hook: keep leaves them running unmanaged,
+# scale_to_zero scales them to zero, delete deletes them. Adopting an agent in AgentOps after a new
+# install manages it again after keep or scale_to_zero.
+uninstall:
+  # keep, scale_to_zero or delete.
+  policy: keep
+
+# The agents installed with Helm that koperator finds. By default an inline value under a secret-like
+# name (env[], an MCP server's env or headers) is reported as a marker, and AgentOps refuses to adopt
+# the agent until that value is in a Secret. true reports the value itself to AgentOps.
+discovery:
+  reportInlineSecrets: false
+
+# Koperator's proxy config: HTTP(S) proxy for calls to the control plane and for agent image digest
+# lookups. A registry in NO_PROXY or in the cluster is dialled directly.
+proxy: ""
+
+# Proxy environment variables of the koperator container, set independently of `proxy`. Everything in
+# the process that honours them uses them, the Kubernetes client included, so when a proxy is set the
+# chart always adds the Kubernetes API to NO_PROXY.
+proxyEnv:
+  # A Secret in the release namespace with an HTTPS_PROXY key, and optionally HTTP_PROXY, for a proxy URL
+  # that holds a password: the URL then stays out of the Deployment and the release values. Not with
+  # httpsProxy or httpProxy. Leave `proxy` empty too: koperator then uses HTTPS_PROXY for the control plane.
+  #   kubectl -n agentops create secret generic egress-proxy --from-literal=HTTPS_PROXY='http://user:pass@proxy:3128'
+  existingSecret: ""
+  httpsProxy: ""
+  httpProxy: ""
+  # Hosts, domains such as .corp.example.com, or CIDRs.
+  noProxy: []
+
+# Extra CAs to trust for the control plane, the proxy and the registries agent images come from, from a
+# ConfigMap in the release namespace. agentEgress.caBundle gives them to the agents. With keda.enabled,
+# mount the same ConfigMap at /custom/ca in keda-operator too (README, "Proxy and internal CA").
+#   kubectl -n agentops create configmap internal-ca --from-file=ca.crt=/path/to/ca.crt
+caBundle:
+  existingConfigMap: ""
+  key: ca.crt
+
+# What koperator gives every agent it renders, for a cluster whose egress goes through a proxy. Agents dial
+# the control plane and the LLM gateway themselves, and the agent wizard has no proxy field.
+#   proxy:    HTTPS_PROXY, HTTP_PROXY and NO_PROXY from `proxy` or proxyEnv, in a Secret koperator owns in
+#             each agent's namespace (<agent>-agentops-egress). It replaces the agent spec's own values.
+#   caBundle: koperator's public roots and the CAs of caBundle, a whole trust store in a ConfigMap koperator
+#             owns in each agent's namespace (<agent>-agentops-ca). It replaces the image's own, with no
+#             init container. Needs caBundle.existingConfigMap. It replaces the spec's own caBundle.
+# A change reaches each agent at its next deploy or update, or when its worker token rotates (which rolls
+# its pods anyway). A drift revert never applies it.
+agentEgress:
+  proxy: false
+  caBundle: false
+
+# Your own version or fork of the agent-base chart, packaged, in a ConfigMap in the release namespace.
+# Koperator renders agents from it instead of its built-in chart; a change rolls out on its next restart.
+#   helm package ./agent-base && kubectl -n agentops create configmap my-agent-chart \
+#     --from-file=chart.tgz=agentops-agent-base-0.1.7.tgz
+agentChart:
+  existingConfigMap: ""
+  key: chart.tgz
+
+# Registry koperator pulls agent images from, for example a mirror. Empty means the public registry.
+registry: ""
+
+# Minimum level of koperator's own logs, outside its modules: debug, info, warn or error. AgentOps may
+# change it, and its debug mode lowers every level to debug for a while.
+logLevel: info
+
+modules:
+  config:
+    # On by default; it runs only once AgentOps grants `config` to the install. Set false on a second
+    # koperator release whose namespace another release's config module already reconciles.
+    enabled: true
+    logLevel: info
+    # Namespace whose AgentOps custom resources the config module reconciles. Empty means the release's.
+    namespace: ""
+    # Secret in that namespace holding the HMAC key for secret-rotation fingerprints. See configModule.rotationKey.
+    rotationKey:
+      name: koperator-config-rotation-key
+      key: key
+    resyncInterval: 5m
+    # 0s derives each from resyncInterval.
+    ownershipCheckInterval: 0s
+    listCacheTTL: 0s
+    resyncJitter: 0s
+  workloads:
+    enabled: true
+    logLevel: info
+    # AgentOps sets this remotely; it applies only with autoscaler.mode auto. Leave it empty.
+    autoscalerMode: ""
+
+# Chart-only settings of the config module. They apply only when modules.config.enabled is true.
+configModule:
+  crds:
+    # Install and upgrade the agentops.komodor.io CRDs, except one another release owns. They carry
+    # helm.sh/resource-policy: keep, so an uninstall leaves them and every custom resource in place.
+    # Set false when another process installs them.
+    install: true
+  rotationKey:
+    # A hook Job creates modules.config.rotationKey.name with a random key when it does not exist, and never
+    # changes it. Set false when you create the Secret yourself:
+    #   kubectl -n <namespace> create secret generic koperator-config-rotation-key \
+    #     --from-literal=key="$(head -c 48 /dev/urandom | base64)"
+    create: true
+
+# Koperator's own metrics and traces. /metrics on port 8080 is served either way. Collector headers
+# go in `env` as OTEL_EXPORTER_OTLP_HEADERS.
+telemetry:
+  enabled: true
+  # OTLP/HTTP collector base URL, for example http://otel-collector.monitoring:4318. Empty sends nothing.
+  otlpEndpoint: ""
+
+# Koperator's defaults unless set. The lease is in the release namespace unless `namespace` is set, and
+# is named after the release unless `leaseName` is set.
+leaderElection: {}
+#  namespace: agentops
+#  leaseName: koperator-prod-eu
+#  leaseDuration: 15s
+#  renewDeadline: 10s
+#  retryPeriod: 2s
+
+# ---------------------------------------------------------------------------------------
+# Namespace claim
+# ---------------------------------------------------------------------------------------
+
+# Claims to take over from another koperator that still holds them, for example one that was deleted
+# without `helm uninstall`. In namespaces mode each must also be in `namespaces`; in cluster-wide mode
+# any namespace. "*" takes over the cluster claim.
+#   --set 'forceClaim={team-a}'
+forceClaim: []
+
+# ---------------------------------------------------------------------------------------
+# Autoscaling
+# ---------------------------------------------------------------------------------------
+
+# What scales the scale_to_zero agents. keda: a KEDA ScaledObject per agent, which needs KEDA.
+# native: koperator scales each agent from its queue depth; the leader polls AgentOps every 5 s.
+# auto: the mode AgentOps sends, keda when it sends none. A switch moves every agent with no pod
+# restart. An agent koperator scaled waits with koperator's autoscaler until KEDA is usable.
+autoscaler:
+  mode: auto
+
+# ---------------------------------------------------------------------------------------
+# KEDA
+# ---------------------------------------------------------------------------------------
+
+# Deprecated: with autoscaler.mode native, koperator needs no KEDA. Install KEDA with koperator, for
+# scale_to_zero in autoscaler.mode keda. Off by default. Refused when KEDA is already in the cluster:
+# koperator never installs over an existing KEDA. KEDA's own values go under `keda:`.
+keda:
+  enabled: false
+  crds:
+    # helm uninstall keeps the CRDs: deleting them would delete every ScaledObject and
+    # TriggerAuthentication in the cluster, including the agents' and other teams'.
+    additionalAnnotations:
+      helm.sh/resource-policy: keep
+
+# ---------------------------------------------------------------------------------------
+# Deployment
+# ---------------------------------------------------------------------------------------
+
+image:
+  registry: ghcr.io/komodorio
+  repository: agentops-koperator
+  # Empty means the image this chart version was published with.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# One replica is the leader; the others wait and take over when it goes. Each replica has the full
+# `resources`, so two replicas double the footprint; set 1 to halve it and give up high availability.
+# Above 1, the chart adds a PodDisruptionBudget (maxUnavailable: 1) and a soft spread across nodes;
+# `topologySpreadConstraints` replaces the spread.
+replicaCount: 2
+
+# Each of these three falls back to a parent chart's global.imagePullSecrets, global.nodeSelector and
+# global.tolerations when empty, as in the AgentOps on-prem umbrella.
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# The published footprint. No CPU limit: throttling delays the leader-election renewal.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 256Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+
+# Extra environment variables for the koperator container.
+env: []
+
+metrics:
+  service:
+    enabled: true
+    annotations: {}
+
+claimJob:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# The pre-delete Job that applies uninstall.policy.
+uninstallJob:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi

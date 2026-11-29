@@ -1,0 +1,48 @@
+Koperator {{ .Chart.Version }} is installed in namespace {{ .Release.Namespace }}.
+{{- if include "koperator.clusterWide" . }}
+It manages agents in every namespace of the cluster except: {{ include "koperator.deniedNamespaces" . | fromJsonArray | join ", " }}
+(the cluster is claimed as {{ include "koperator.holder" . }} in {{ .Values.clusterClaim.namespace }}).
+{{- else }}
+It manages agents in: {{ join ", " .Values.namespaces }} (claimed as {{ include "koperator.holder" . }}).
+{{- end }}
+
+Watch it start:
+
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "koperator.fullname" . }}
+
+Let agents use a Secret or a ServiceAccount you created:
+
+  kubectl -n <namespace> label secret <name> agentops.komodor.io/agent-usable=true
+  kubectl -n <namespace> label serviceaccount <name> agentops.komodor.io/agent-usable=true
+{{- if .Values.modules.config.enabled }}
+{{- $configNamespace := include "koperator.configNamespace" . }}
+
+The config module is on: it runs once AgentOps grants `config` to this install, on namespace {{ $configNamespace }}.
+{{- if .Values.configModule.crds.install }}
+{{- $owners := list }}
+{{- range $_, $owner := include "koperator.foreignConfigCRDs" . | fromJson }}
+{{- $owners = append $owners $owner }}
+{{- end }}
+{{- if $owners }}
+This release left the agentops.komodor.io CRDs to their owner ({{ $owners | uniq | sortAlpha | join ", " }}), so they
+keep that release's schema.
+{{- end }}
+{{- end }}
+{{- /* A release's config-module Role exists only while that release runs the module, unlike the rotation key. */}}
+{{- $others := list }}
+{{- range (lookup "rbac.authorization.k8s.io/v1" "Role" $configNamespace "").items | default list }}
+{{- $annotations := .metadata.annotations | default dict }}
+{{- $owner := printf "%s/%s" (index $annotations "meta.helm.sh/release-namespace" | default "") (index $annotations "meta.helm.sh/release-name" | default "") }}
+{{- if and (hasSuffix "-config-module" .metadata.name) (ne $owner "/") (ne $owner (include "koperator.holder" $)) }}
+{{- $others = append $others $owner }}
+{{- end }}
+{{- end }}
+{{- if $others }}
+
+WARNING: koperator release {{ $others | uniq | sortAlpha | join ", " }} also runs the config module on namespace
+{{ $configNamespace }}. When AgentOps grants `config` to both installs, both reconcile the same custom resources.
+Keep the module on one release only:
+
+  --set modules.config.enabled=false
+{{- end }}
+{{- end }}

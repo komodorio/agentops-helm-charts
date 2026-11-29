@@ -1,0 +1,201 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: notificationsinks.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: NotificationSink
+    listKind: NotificationSinkList
+    plural: notificationsinks
+    singular: notificationsink
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "NotificationSink declares an AgentOps notification sink as a Kubernetes resource.\
+          \ The account it belongs to comes from the namespace: the cluster install running there binds\
+          \ this namespace to one AgentOps account, and spec.name identifies the resource within it. metadata.name\
+          \ is a cluster-local identifier and means nothing to AgentOps. AgentOps remains the validator\
+          \ \u2014 a spec this schema accepts may still be rejected, and the reason appears on the Synced\
+          \ condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this NotificationSink. A field set here is reasserted
+              on every resync, so an out-of-band change to it is corrected; a field left unset is left
+              to AgentOps.
+            properties:
+              channelIds:
+                description: Ids of the channels the sink posts each event to. Required for slack sinks
+                  and for msteams sinks in bot mode, whose ids are Teams channel conversation ids.
+                items:
+                  type: string
+                type: array
+              channelNames:
+                description: Display names of the channels in channel_ids, shown in the AgentOps UI. Never
+                  used for delivery.
+                items:
+                  type: string
+                type: array
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              deliveryMode:
+                description: 'How an msteams sink posts: webhook (the default) posts an Adaptive Card
+                  to destination_url; bot posts to channel_ids as the account''s connected Teams bot,
+                  which can edit its cards and reply in threads, and is refused until the bot has received
+                  a message from the tenant. Only valid for msteams sinks; cannot change after create.'
+                enum:
+                - webhook
+                - bot
+                type: string
+              destinationUrl:
+                description: The URL each event is posted to. Required for https sinks, which receive
+                  a signed JSON payload, and for msteams sinks in webhook mode, where it is the Teams
+                  channel's incoming-webhook (Workflows) URL and receives an Adaptive Card; an msteams
+                  URL is a secret, stored as the sink's credential and never returned. Not allowed for
+                  slack sinks or msteams sinks in bot mode, which post to their channel_ids instead.
+                type: string
+              includeOutput:
+                description: Whether run events carry the run's output in the payload, truncated to fit
+                  the payload size limit. Defaults to false.
+                type: boolean
+              isEnabled:
+                description: Whether this sink delivers. A disabled sink keeps its configuration but sends
+                  nothing. Defaults to true.
+                type: boolean
+              kind:
+                description: "A sink's transport. https is the only kind this MVP ships; slack/msteams\
+                  \ are named now (per the architecture doc \xA71) so the kind discriminator and its CHECK\
+                  \ constraint don't need a migration when a second kind actually lands \u2014 only its\
+                  \ render()/send() pair and config_json shape are new work then."
+                enum:
+                - https
+                - slack
+                - msteams
+                type: string
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                type: string
+              subscribedEvents:
+                description: The events this sink receives, each optionally narrowed by a condition. A
+                  sink subscribed to nothing receives nothing. Events arrive only from the sources the
+                  sink is subscribed to (an agent, a pipeline, or the whole account); those subscriptions
+                  are added through the API or UI and cannot be declared here.
+                items:
+                  description: "One entry in a sink's subscribed_events list (architecture doc \xA72 \"\
+                    Event filter shape\")."
+                  properties:
+                    condition:
+                      description: 'Narrows an incident.* event to the incidents worth sending: kind is
+                        always (the default), ended_unresolved, or severity_at_or_above with a min_severity.
+                        Not allowed on other event types.'
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    eventType:
+                      description: The event to deliver, such as run.finished (any finished run), run.failed,
+                        agent.created, deployment.failed or incident.resolved.
+                      type: string
+                  required:
+                  - eventType
+                  type: object
+                type: array
+            type: object
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,106 @@
+{{- /* A hook Job and not a rendered Secret: lookup returns nothing under helm template, ArgoCD or Flux, so a
+       rendered key would change on every render, and a Secret another release owns would fail the upgrade.
+       The Job creates the Secret only when it is missing. Every object here is deleted when the hook ends. */ -}}
+{{- if and .Values.modules.config.enabled .Values.configModule.rotationKey.create }}
+{{- /* Helm orders hooks of one weight by name, not kind: the RBAC goes first at -8, the Job at -6. */}}
+{{- $hookAnnotations := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-weight" "-8" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
+{{- $jobAnnotations := merge (dict "helm.sh/hook-weight" "-6") $hookAnnotations }}
+{{- $namespace := include "koperator.configNamespace" . }}
+{{- $name := .Values.modules.config.rotationKey.name }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "koperator.rotationKeyName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "koperator.scopedName" . }}-rotation-key
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+rules:
+  # `create` cannot be limited to names: the Job creates only the rotation-key Secret.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ $name | quote }}]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-rotation-key
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "koperator.scopedName" . }}-rotation-key
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.rotationKeyName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "koperator.rotationKeyName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $jobAnnotations | nindent 4 }}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        {{- include "koperator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: koperator-rotation-key
+    spec:
+      serviceAccountName: {{ include "koperator.rotationKeyName" . }}
+      restartPolicy: Never
+      {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: rotation-key
+          image: {{ include "koperator.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - ensure-rotation-key
+            - --holder={{ include "koperator.holder" . }}
+            - --namespace={{ $namespace }}
+            - --name={{ $name }}
+            - --key={{ .Values.modules.config.rotationKey.key }}
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.claimJob.resources | nindent 12 }}
+      {{- with (.Values.nodeSelector | default ((.Values.global).nodeSelector | default dict)) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.tolerations | default ((.Values.global).tolerations | default list)) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

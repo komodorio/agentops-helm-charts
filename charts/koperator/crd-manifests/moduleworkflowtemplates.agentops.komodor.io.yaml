@@ -1,0 +1,324 @@
+# GENERATED from the control plane's IacResource registry by `make generate-crds`. DO NOT EDIT.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: moduleworkflowtemplates.agentops.komodor.io
+spec:
+  group: agentops.komodor.io
+  names:
+    categories:
+    - agentops
+    kind: ModuleWorkflowTemplate
+    listKind: ModuleWorkflowTemplateList
+    plural: moduleworkflowtemplates
+    singular: moduleworkflowtemplate
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Synced")].status
+      name: Synced
+      type: string
+    - jsonPath: .status.resourceId
+      name: Resource
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: "ModuleWorkflowTemplate declares an AgentOps module workflow template as a Kubernetes\
+          \ resource. The account it belongs to comes from the namespace: the cluster install running\
+          \ there binds this namespace to one AgentOps account, and spec.name identifies the resource\
+          \ within it. metadata.name is a cluster-local identifier and means nothing to AgentOps. AgentOps\
+          \ remains the validator \u2014 a spec this schema accepts may still be rejected, and the reason\
+          \ appears on the Synced condition."
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Declared configuration for this ModuleWorkflowTemplate. A field set here is reasserted
+              on every resync, so an out-of-band change to it is corrected; a field left unset is left
+              to AgentOps. A reusable module workflow template, not a runnable resource on its own. Distinct
+              from the Incidents module's IncidentPipeline, which the Incidents UI calls a workflow.
+            properties:
+              deletionPolicy:
+                description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
+                  removes it; ''orphan'' leaves it in place and releases the operator''s claim, so it
+                  can be managed elsewhere afterwards. Governs the AgentOps resource only: kubectl delete
+                  --cascade=orphan is about Kubernetes-owned objects and does not reach it. Unset means
+                  ''delete''.'
+                enum:
+                - delete
+                - orphan
+                type: string
+              description:
+                description: A human-readable summary of what this template is for.
+                maxLength: 2000
+                type: string
+              graph:
+                description: 'The workflow''s step graph: its steps, the step every run starts at, and
+                  the transitions between them. Validated when saved, and fixed once the template is published.'
+                properties:
+                  entryStepKey:
+                    description: The step_key of the step every run of this workflow starts at. Must name
+                      a declared step.
+                    type: string
+                  schemaVersion:
+                    description: The version of this graph document's format. 1, the default, is the only
+                      supported value.
+                    type: integer
+                  steps:
+                    description: The workflow's steps. Each step_key must be unique, and every step must
+                      be reachable from the entry step.
+                    items:
+                      properties:
+                        boundAgentIds:
+                          description: The ids of the agents this step uses by default; a workflow built
+                            from the template may override them per step. For an orchestrated step these
+                            are the specialists the step orchestrator may delegate to, and leaving it
+                            empty lets the orchestrator use its own default allowlist. Every id must be
+                            an agent in this account, and a global catalog template must leave it empty.
+                            On an orchestrated step each id must also fall within the step orchestrator's
+                            worker_allowlist, unless that agent is delegated-only.
+                          items:
+                            type: string
+                          type: array
+                        decisionSpecJson:
+                          description: The question a human_decision step asks, required on that step
+                            type and not allowed on any other. A JSON object with prompt_template (the
+                            question text, where {input.<path>} and {external_ref} are filled in from
+                            the step's input), an optional context_template rendered the same way, options_source
+                            (static, the default, or from_input), options_pointer (an input.<path> naming
+                            a list of options, required for from_input), and static_options (a list of
+                            {key, label, description, payload} options always offered after the others).
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        description:
+                          description: A short statement of what this step does, for people reading the
+                            template.
+                          type: string
+                        displayOrder:
+                          description: Where this step is listed, in ascending order, when the workflow's
+                            steps are shown. Does not affect execution order, which follows the transitions.
+                          type: integer
+                        inputRequired:
+                          description: The input fields this step requires, each of which must be a property
+                            declared in input_schema_json. Documents the contract and is not enforced
+                            at run time.
+                          items:
+                            type: string
+                          type: array
+                        inputSchemaJson:
+                          description: A JSON Schema object describing the input this step expects, which
+                            is the previous step's output, or the run's starting input for the entry step.
+                            Its properties are the field names input_required may list.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        maxDurationSeconds:
+                          description: For an orchestrated step, the wall-clock limit in seconds on the
+                            step's working time; for a deterministic step, how long its in-process handler
+                            may run; for a human_decision step, how long its question stays answerable,
+                            at most 2592000 (30 days). Defaults to 900.
+                          type: integer
+                        name:
+                          description: A human-readable name for this step. Must not be blank.
+                          type: string
+                        orchestratorGoal:
+                          description: The instructions handed verbatim to the step orchestrator agent
+                            as its goal when an orchestrated step runs. Ignored by the other step types.
+                          type: string
+                        outputRequired:
+                          description: The output fields this step promises, each of which must be a property
+                            declared in output_schema_json. Documents the contract and is not enforced
+                            at run time.
+                          items:
+                            type: string
+                          type: array
+                        outputSchemaJson:
+                          description: A JSON Schema object describing the structured output this step
+                            produces, which becomes the next step's input and is what transition conditions
+                            read. An orchestrated step's agent is given it as its output contract, honored
+                            on a best-effort basis. Its properties are the field names output_required
+                            may list.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        requiredCapabilities:
+                          description: 'The capabilities an agent serving this step needs, or the single
+                            value * (the default) for any agent. Recorded with the template but not currently
+                            enforced: which agents serve the step is decided by bound_agent_ids.'
+                          items:
+                            type: string
+                          type: array
+                        stepKey:
+                          description: This step's identifier, unique within the graph and used by entry_step_key,
+                            transitions, and conditions to refer to it. Must not be blank. For a deterministic
+                            step it also selects the handler the template's module registered under this
+                            key.
+                          type: string
+                        stepType:
+                          description: "How a step executes. ORCHESTRATED dispatches the generic step-orchestrator\
+                            \ agent with the step's bound specialist allowlist. DETERMINISTIC invokes\
+                            \ a control-plane handler registered by (module_key, step_key) \u2014 no agent,\
+                            \ no LLM, no runs row \u2014 for steps that are pure bookkeeping. HUMAN_DECISION\
+                            \ is engine-owned waiting: it parks the run on a question and resumes on the\
+                            \ operator's answer, again with no agent and no run. Only the first dispatches\
+                            \ an agent, which is why module_workflow_step_runs.run_id is nullable for\
+                            \ the other two."
+                          enum:
+                          - orchestrated
+                          - deterministic
+                          - human_decision
+                          type: string
+                      required:
+                      - name
+                      - stepKey
+                      - stepType
+                      type: object
+                    type: array
+                  transitions:
+                    description: 'The edges between steps. When a step completes, the transitions leaving
+                      it are tried in priority order and the first whose condition matches is taken; if
+                      none matches, the run stops and needs attention. At least one terminal transition
+                      must be reachable from the entry step, and a transition that loops back is accepted
+                      only if its condition bounds attempt, such as {"op": "lt", "ref": "attempt", "value":
+                      2}.'
+                    items:
+                      properties:
+                        conditionExprJson:
+                          description: 'The condition this transition is taken on; unset always matches.
+                            A JSON object: {op, ref, value} with op eq, ne, lt, lte, gt, or gte; {op,
+                            ref} with op empty or not_empty; or {op, args} with op and or or over a non-empty
+                            list of conditions. ref is output.<dotted.path> into the completed step''s
+                            output, attempt (how many times the run has entered that step), steps.<step_key>.bound_agent_ids,
+                            or run.applied_anything (whether the run has applied any change).'
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        fromStepKey:
+                          description: The step_key of the step this transition leaves from.
+                          type: string
+                        priority:
+                          description: The order this transition is tried in among those leaving the same
+                            step, lowest first. Must be unique among the transitions leaving that step.
+                          type: integer
+                        toStepKey:
+                          description: 'The step_key of the step this transition moves the run to. Unset
+                            makes it a terminal edge: taking it completes the run.'
+                          type: string
+                      required:
+                      - fromStepKey
+                      type: object
+                    type: array
+                required:
+                - entryStepKey
+                - steps
+                type: object
+              moduleKey:
+                description: 'The product modules a workflow definition can belong to. A closed set rather
+                  than free text: a module''s deterministic step handlers are registered by (module_key,
+                  step_key), so a typo''d key would silently register a handler nothing dispatches.'
+                enum:
+                - incidents
+                - cloud_cost_aws
+                - k8s_cost
+                - devops_dbs
+                - devops_git
+                type: string
+              name:
+                description: "The resource's name in AgentOps, unique within the account this namespace\
+                  \ is bound to. Defaults to metadata.name, which is only usable when it is already a\
+                  \ legal AgentOps name \u2014 AgentOps names may contain uppercase, underscores and spaces,\
+                  \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
+                  \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
+                  \ nothing: it points the resource at a different name, so the old one is left behind."
+                maxLength: 200
+                minLength: 1
+                type: string
+              published:
+                description: 'Whether to publish the template as it is created. Only a published template
+                  can be used to build a workflow, and publishing is one-way: a published template cannot
+                  be edited. Unset or false creates a draft.'
+                type: boolean
+              templateKey:
+                description: 'The key this template''s versions are numbered under: each create mints
+                  the next version for the key in this account. Lowercase letters, digits, dots, underscores,
+                  and hyphens, starting with a letter or digit. Cannot be changed after create.'
+                maxLength: 200
+                minLength: 1
+                pattern: ^[a-z0-9][a-z0-9_.-]*$
+                type: string
+            required:
+            - graph
+            - moduleKey
+            - templateKey
+            type: object
+          status:
+            properties:
+              conditions:
+                description: Standard Kubernetes conditions. Synced reports whether AgentOps matches this
+                  spec; a rejection carries the control plane's own error as the message.
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    status:
+                      enum:
+                      - 'True'
+                      - 'False'
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  type: object
+                type: array
+              lastAppliedSpec:
+                description: What AgentOps returned for exactly the fields this spec declares, serialized.
+                  Drift is judged against that echo rather than against what was sent, so server-set defaults
+                  and normalization are absorbed once, at write time, instead of reading as a change on
+                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
+                  instead, and is read only by the push that reasserts it.
+                type: string
+              observedGeneration:
+                description: The metadata.generation this status was computed from.
+                format: int64
+                type: integer
+              resourceId:
+                description: The AgentOps id of the resource this object manages. A cache of the durable
+                  ownership record the control plane holds, not the only link to it.
+                type: string
+              secretHashes:
+                additionalProperties:
+                  type: string
+                description: Per secret-reference field, a hash of the value last pushed. The control
+                  plane exposes no fingerprint of a stored credential, so this is what makes a rotation
+                  detectable and a resync of an unrotated secret a no-op.
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

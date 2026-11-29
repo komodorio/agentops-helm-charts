@@ -1,0 +1,633 @@
+{
+  "type": "object",
+  "properties": {
+    "controlPlane": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "AgentOps base URL. Required. HTTPS, or HTTP to a loopback host for local development, or to an in-cluster Service when allowInClusterHttp is true."
+        },
+        "allowInClusterHttp": {
+          "type": "boolean",
+          "description": "Allow http:// to a Service in this cluster, named \u003cservice\u003e.\u003cnamespace\u003e.svc or \u003cservice\u003e.\u003cnamespace\u003e.svc.cluster.local. A configured proxy is not used for it. For koperator installed beside AgentOps, so it does not leave the cluster. The install key is then sent unencrypted on the pod network."
+        }
+      },
+      "description": "The AgentOps control plane koperator dials out to.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "credential": {
+      "type": "object",
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "Name of the Secret, in the release namespace, that holds the install key. Required."
+        },
+        "key": {
+          "type": "string",
+          "description": "Key inside that Secret. Default: key.",
+          "minLength": 1
+        }
+      },
+      "description": "The install key koperator authenticates with: a Secret devops created, mounted as a file. The chart never takes the key as a value.",
+      "additionalProperties": false
+    },
+    "namespaces": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Namespaces koperator manages agents in, or [\"*\"] for every namespace of the cluster that is not denied. Required when the workloads module is enabled.",
+      "x-forbidoverride": true
+    },
+    "deniedNamespaces": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Namespaces koperator never manages, in either mode, besides kube-system, kube-public, kube-node-lease and its own namespace.",
+      "x-forbidoverride": true
+    },
+    "createNamespaces": {
+      "type": "boolean",
+      "description": "Create a namespace an agent is deployed to when it does not exist: in cluster-wide mode one that is not denied. In namespaces mode the chart creates the listed ones at install. Never a denied namespace.",
+      "x-forbidoverride": true
+    },
+    "clusterClaim": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "description": "Namespace of the cluster claim Lease. Every koperator in the cluster must use the same one. Default: kube-system.",
+          "minLength": 1
+        }
+      },
+      "description": "The Lease a cluster-wide koperator holds, so that no other koperator manages a namespace of the cluster. The chart sets the holder.",
+      "additionalProperties": false
+    },
+    "guardrails": {
+      "type": "object",
+      "properties": {
+        "maxCpu": {
+          "type": "string",
+          "description": "Highest CPU an agent pod may request or limit, as a Kubernetes quantity. Empty means no ceiling."
+        },
+        "maxMemory": {
+          "type": "string",
+          "description": "Highest memory an agent pod may request or limit, as a Kubernetes quantity. Empty means no ceiling."
+        },
+        "maxReplicas": {
+          "type": [
+            "null",
+            "integer"
+          ],
+          "description": "Highest replica count of one agent. Absent means no ceiling."
+        },
+        "runBehaviours": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string",
+            "enum": [
+              "always_on",
+              "scale_to_zero",
+              "pod_per_run"
+            ]
+          },
+          "description": "Run behaviours devops allows."
+        },
+        "registries": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Image registries an agent may pull from."
+        },
+        "allowedFields": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string",
+            "enum": [
+              "image",
+              "imagePullSecrets",
+              "replicaCount",
+              "autoscaling",
+              "resources",
+              "nodeSelector",
+              "tolerations",
+              "affinity",
+              "podAnnotations",
+              "env",
+              "serviceAccount.name",
+              "agent.displayName",
+              "agent.sourceCommit",
+              "agent.versionName",
+              "agent.model",
+              "agent.modelFromImage",
+              "agent.capabilities",
+              "agent.labels",
+              "agent.instructions",
+              "agent.instructionsFilename",
+              "agent.judgeRules",
+              "agent.skills",
+              "agent.agents",
+              "agent.mcpServers",
+              "agent.managedMcpServers",
+              "llm.disabled",
+              "llm.mode",
+              "llm.credentialRef",
+              "llm.anthropicApiKey.existingSecret",
+              "llm.anthropicApiKey.key",
+              "controlplane.workerToken.existingSecret",
+              "controlplane.workerToken.key",
+              "clusterName",
+              "preStopDrainSeconds",
+              "runDrainSeconds",
+              "shutdownExitMarginSeconds"
+            ]
+          },
+          "description": "Spec fields a developer may set, narrowing the spec allowlist. Empty means the whole allowlist."
+        }
+      },
+      "description": "Limits on what AgentOps may deploy. Koperator refuses a spec outside them with guardrail_refused.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "uninstall": {
+      "type": "object",
+      "properties": {
+        "policy": {
+          "type": "string",
+          "description": "keep (default) leaves the agents running, scale_to_zero scales them down, delete removes them.",
+          "enum": [
+            "keep",
+            "scale_to_zero",
+            "delete"
+          ]
+        }
+      },
+      "description": "What happens to the agents when koperator is uninstalled.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "discovery": {
+      "type": "object",
+      "properties": {
+        "reportInlineSecrets": {
+          "type": "boolean",
+          "description": "Report a value set inline under a secret-like name in env[] or an MCP server's env or headers as it is, so that AgentOps stores it and can adopt the agent. False (default) reports a marker instead, and AgentOps refuses to adopt the agent until the value is in a Secret. The inline worker token and LLM key are never reported."
+        }
+      },
+      "description": "What koperator reports to AgentOps about the agents installed with Helm that it does not manage.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "proxy": {
+      "type": "string",
+      "description": "HTTP(S) proxy URL for calls to the control plane and to the registries koperator reads agent image digests from, except a registry in NO_PROXY or in the cluster. Empty means HTTPS_PROXY, or a direct connection.",
+      "x-forbidoverride": true
+    },
+    "caBundle": {
+      "type": "object",
+      "properties": {
+        "existingConfigMap": {
+          "type": "string",
+          "description": "Name of the ConfigMap that holds the PEM bundle. Empty means the image's public roots only."
+        },
+        "key": {
+          "type": "string",
+          "description": "Key inside that ConfigMap. Default: ca.crt.",
+          "minLength": 1
+        }
+      },
+      "description": "Extra CAs to trust for the control plane and the proxy, from a ConfigMap in the release namespace.",
+      "additionalProperties": false
+    },
+    "registry": {
+      "type": "string",
+      "description": "Custom image registry koperator pulls agent images from, for example a mirror. Empty means the public registry.",
+      "x-forbidoverride": true
+    },
+    "agentChart": {
+      "type": "object",
+      "properties": {
+        "existingConfigMap": {
+          "type": "string",
+          "description": "Name of the ConfigMap that holds the packaged chart. Empty means the agent-base chart built into koperator."
+        },
+        "key": {
+          "type": "string",
+          "description": "Key inside that ConfigMap. Default: chart.tgz.",
+          "minLength": 1
+        }
+      },
+      "description": "Your own version or fork of the agent-base chart, packaged as a .tgz in a ConfigMap in the release namespace (for example kubectl create configmap my-agent-chart --from-file=chart.tgz=agentops-agent-base-0.1.7.tgz). Koperator renders agents from it instead of the chart built in.",
+      "additionalProperties": false
+    },
+    "logLevel": {
+      "type": "string",
+      "description": "Minimum level of koperator's own logs, outside its modules: debug, info, warn or error. AgentOps may change it. Default: info.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    },
+    "modules": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether the module runs. A module also needs a grant from AgentOps. Default: false; the chart sets true.",
+              "x-forbidoverride": true
+            },
+            "logLevel": {
+              "type": "string",
+              "description": "Minimum level of the module's logs: debug, info, warn or error. AgentOps may change it. Default: info.",
+              "enum": [
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ]
+            },
+            "namespace": {
+              "type": "string",
+              "description": "Namespace whose AgentOps custom resources the module reconciles. Empty means the pod's namespace.",
+              "x-forbidoverride": true
+            },
+            "rotationKey": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name of the Secret. Default: koperator-config-rotation-key."
+                },
+                "key": {
+                  "type": "string",
+                  "description": "Key in the Secret. Default: key."
+                }
+              },
+              "description": "Secret in the module's namespace that holds the HMAC key secret-rotation fingerprints are computed under. Not the install key: the fingerprints are written to custom resource status.",
+              "additionalProperties": false,
+              "x-forbidoverride": true
+            },
+            "resyncInterval": {
+              "type": "string",
+              "description": "How often a custom resource is reconciled with no event to prompt it. Default: 5m.",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "x-forbidoverride": true
+            },
+            "ownershipCheckInterval": {
+              "type": "string",
+              "description": "How stale the per-resource ownership check may be. Must exceed resyncInterval. Zero derives a small multiple of resyncInterval.",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "x-forbidoverride": true
+            },
+            "listCacheTTL": {
+              "type": "string",
+              "description": "How long one collection read is shared across the resources reconciled in that window. Must exceed resyncJitter and stay under resyncInterval. Zero derives half of resyncInterval.",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "x-forbidoverride": true
+            },
+            "resyncJitter": {
+              "type": "string",
+              "description": "Upper bound of the random delay added to each resource's requeue. Must stay under listCacheTTL. Zero derives a tenth of resyncInterval.",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "x-forbidoverride": true
+            }
+          },
+          "description": "The config module, which reconciles AgentOps configuration resources.",
+          "additionalProperties": false
+        },
+        "workloads": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether the module runs. A module also needs a grant from AgentOps. Default: true for workloads; false for config, which the chart sets true.",
+              "x-forbidoverride": true
+            },
+            "logLevel": {
+              "type": "string",
+              "description": "Minimum level of the module's logs: debug, info, warn or error. AgentOps may change it. Default: info.",
+              "enum": [
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ]
+            },
+            "autoscalerMode": {
+              "type": "string",
+              "description": "What AgentOps asks to scale the scale_to_zero agents with: keda or native. Read only with autoscaler.mode auto. AgentOps sets it; absent means keda."
+            }
+          },
+          "description": "The workloads module, which deploys and scales agents.",
+          "additionalProperties": false
+        }
+      },
+      "description": "Per-module settings.",
+      "additionalProperties": false
+    },
+    "leaderElection": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "description": "Namespace of the leader election lease. Empty means the pod's namespace; required outside a cluster."
+        },
+        "leaseName": {
+          "type": "string",
+          "description": "Name of the leader election lease. Each koperator in a namespace needs its own, or only one of them runs; the chart sets the release's full name. Default: koperator.agentops.komodor.io."
+        },
+        "leaseDuration": {
+          "type": "string",
+          "description": "How long a follower waits before it takes over a lease that was not renewed. Default: 15s.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+        },
+        "renewDeadline": {
+          "type": "string",
+          "description": "How long the leader keeps trying to renew before it gives the lease up. Default: 10s.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+        },
+        "retryPeriod": {
+          "type": "string",
+          "description": "How often replicas try to acquire or renew the lease. Default: 2s.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+        }
+      },
+      "description": "Leader election of koperator replicas.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "telemetry": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether koperator records its own metrics and traces. False serves no koperator_* metrics on /metrics and sends nothing over OTLP; controller-runtime's metrics stay. Default: true."
+        },
+        "otlpEndpoint": {
+          "type": "string",
+          "description": "OTLP/HTTP collector base URL, for example http://otel-collector.monitoring:4318. Koperator sends its traces and metrics there. Empty sends none; /metrics is served either way. Ignored when enabled is false. Collector headers come from OTEL_EXPORTER_OTLP_HEADERS."
+        }
+      },
+      "description": "Where koperator sends traces and metrics besides its Prometheus /metrics endpoint.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "keda": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "description": "Deprecated: with autoscaler.mode native, koperator needs no KEDA. Install KEDA with this chart. Off by default; refused when KEDA is already installed.",
+      "deprecated": true,
+      "additionalProperties": true
+    },
+    "autoscaler": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "keda: a KEDA ScaledObject scales each agent. native: koperator scales each agent from its queue depth, and needs no KEDA. auto: the mode AgentOps sends (modules.workloads.autoscalerMode), keda when it sends none; an agent koperator scaled waits with koperator's autoscaler until KEDA is usable. Default: auto.",
+          "enum": [
+            "keda",
+            "native",
+            "auto"
+          ]
+        }
+      },
+      "description": "What scales the scale_to_zero agents koperator deploys.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "agentEgress": {
+      "type": "object",
+      "properties": {
+        "proxy": {
+          "type": "boolean",
+          "description": "Give agents koperator's own proxy: HTTPS_PROXY, HTTP_PROXY and NO_PROXY from proxy, or else from koperator's environment, in a Secret koperator owns in the agent's namespace. The agent spec's own values of these variables are replaced."
+        },
+        "caBundle": {
+          "type": "boolean",
+          "description": "Give agents koperator's caBundle, in a ConfigMap koperator owns in the agent's namespace. Requires caBundle. The agent spec's own caBundle is replaced."
+        }
+      },
+      "description": "What koperator gives every agent it renders when the cluster's egress goes through a proxy. A change reaches each agent at its next generation, or when its worker token rotates; a drift revert never applies it.",
+      "additionalProperties": false,
+      "x-forbidoverride": true
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "claimJob": {
+      "type": "object",
+      "properties": {
+        "resources": {
+          "type": "object"
+        }
+      },
+      "description": "The pre-install and pre-upgrade Job that claims the namespaces.",
+      "additionalProperties": false
+    },
+    "configModule": {
+      "type": "object",
+      "properties": {
+        "crds": {
+          "type": "object",
+          "properties": {
+            "install": {
+              "type": "boolean",
+              "description": "Install and upgrade the CRDs, kept on uninstall. False when another process installs them. Default: true."
+            }
+          },
+          "description": "The agentops.komodor.io CRDs.",
+          "additionalProperties": false
+        },
+        "rotationKey": {
+          "type": "object",
+          "properties": {
+            "create": {
+              "type": "boolean",
+              "description": "Create the Secret and reuse its value on every upgrade. False when you create it yourself, which you must under helm template, ArgoCD or Flux. Default: true."
+            }
+          },
+          "description": "The Secret modules.config.rotationKey names.",
+          "additionalProperties": false
+        }
+      },
+      "description": "Chart-only settings of the config module. They apply only when modules.config.enabled is true.",
+      "additionalProperties": false
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Read only by a parent chart's `condition:`, such as the AgentOps on-prem umbrella. Ignored when this chart is installed on its own."
+    },
+    "env": {
+      "type": "array",
+      "description": "Extra environment variables for the koperator container."
+    },
+    "forceClaim": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Claims this install takes over from another koperator that still holds them, for example one deleted without helm uninstall. In namespaces mode each must be in namespaces; in cluster-wide mode any namespace. \"*\" takes over the cluster claim."
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "global": {
+      "type": "object"
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        },
+        "registry": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "description": "Empty means the image this chart version was published with."
+        }
+      },
+      "additionalProperties": false
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "installId": {
+      "type": "string",
+      "description": "Deprecated and ignored: the Helm release name identifies the install. Accepted so an install command from an older chart still runs."
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "object",
+          "properties": {
+            "annotations": {
+              "type": "object"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "namespacesCreatedByParent": {
+      "type": "boolean",
+      "description": "Set by a parent chart that creates `namespaces` in a hook that runs before koperator's own hooks, such as the AgentOps on-prem umbrella. Skips the install-time check that each one already exists."
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "podAnnotations": {
+      "type": "object"
+    },
+    "podLabels": {
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "type": "object"
+    },
+    "proxyEnv": {
+      "type": "object",
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "A Secret in the release namespace whose HTTPS_PROXY key, and optional HTTP_PROXY key, set those variables, so a proxy password stays out of the Deployment and the release values. Not with httpsProxy or httpProxy."
+        },
+        "httpProxy": {
+          "type": "string",
+          "description": "HTTP_PROXY. Empty means unset."
+        },
+        "httpsProxy": {
+          "type": "string",
+          "description": "HTTPS_PROXY. Empty means unset."
+        },
+        "noProxy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "NO_PROXY entries. The Kubernetes API is always added when a proxy is set."
+        }
+      },
+      "description": "Proxy environment variables of the koperator container, separate from koperator's proxy config. The Kubernetes client reads them too.",
+      "additionalProperties": false
+    },
+    "replicaCount": {
+      "type": "integer",
+      "description": "Koperator replicas, 2 by default for high availability. One is the leader; the others wait to take over. Above 1, the chart adds a PodDisruptionBudget and spreads the pods across nodes.",
+      "minimum": 1
+    },
+    "resources": {
+      "type": "object"
+    },
+    "securityContext": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "topologySpreadConstraints": {
+      "type": "array",
+      "description": "Replaces the chart's soft spread across nodes, which it sets when replicaCount is above 1."
+    },
+    "uninstallJob": {
+      "type": "object",
+      "properties": {
+        "resources": {
+          "type": "object"
+        }
+      },
+      "description": "The pre-delete Job that applies uninstall.policy.",
+      "additionalProperties": false
+    }
+  },
+  "title": "Koperator chart values",
+  "description": "Generated from koperator's config schema and the chart's own values. Do not edit by hand.",
+  "additionalProperties": false
+}

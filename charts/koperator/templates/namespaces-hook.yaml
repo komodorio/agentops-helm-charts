@@ -1,0 +1,98 @@
+{{- /* Namespaces mode with createNamespaces: creates the listed namespaces before the claim hook (weight -10)
+       and the chart put a Role in each. A Job and not a Namespace object: Helm fails on a namespace that
+       exists, and would delete one it owns, with its agents, on uninstall. Every object here is a hook
+       deleted when it ends, so the right to create namespaces does not outlive it. */ -}}
+{{- if and .Values.createNamespaces (not (include "koperator.clusterWide" .)) .Values.namespaces }}
+{{- /* Helm orders hooks of one weight by name, not kind: the RBAC goes first at -20, the Job at -15. */}}
+{{- $hookAnnotations := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-weight" "-20" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
+{{- $jobAnnotations := merge (dict "helm.sh/hook-weight" "-15") $hookAnnotations }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "koperator.namespacesName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "koperator.scopedName" . }}-namespaces
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+rules:
+  # `create` cannot be limited to names: the Job creates only the listed ones, never a denied one.
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "koperator.scopedName" . }}-namespaces
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hookAnnotations | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "koperator.scopedName" . }}-namespaces
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "koperator.namespacesName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "koperator.namespacesName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "koperator.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $jobAnnotations | nindent 4 }}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        {{- include "koperator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: koperator-namespaces
+    spec:
+      serviceAccountName: {{ include "koperator.namespacesName" . }}
+      restartPolicy: Never
+      {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: namespaces
+          image: {{ include "koperator.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - create-namespaces
+            - --holder={{ include "koperator.holder" . }}
+            - --namespaces={{ join "," .Values.namespaces }}
+            - --denied-namespaces={{ join "," (prepend .Values.deniedNamespaces .Release.Namespace) }}
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.claimJob.resources | nindent 12 }}
+      {{- with (.Values.nodeSelector | default ((.Values.global).nodeSelector | default dict)) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.tolerations | default ((.Values.global).tolerations | default list)) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

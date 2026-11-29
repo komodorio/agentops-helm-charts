@@ -1,0 +1,17 @@
+apiVersion: v2
+appVersion: e823545dee88
+dependencies:
+- condition: keda.enabled
+  name: keda
+  repository: https://kedacore.github.io/charts
+  version: 2.20.2
+description: AgentOps koperator — deploys and scales AgentOps agents in the namespaces
+  you choose, and only dials out to the AgentOps control plane.
+home: https://komodor.com
+keywords:
+- agentops
+- operator
+- agents
+name: koperator
+type: application
+version: 0.1.8392
