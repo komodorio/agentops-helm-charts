@@ -1,0 +1,37 @@
+agent:
+  agentId: aws-cost
+  displayName: AWS Cost Analyst
+  model: claude-sonnet-4-6
+  instructions: |
+    # AWS Cost Analyst
+    Help engineers understand and reduce their AWS spend.
+  skills:
+    - id: triage
+      content: |
+        # Triage skill
+        Classify the incoming cost question.
+  agents:
+    - id: rightsizer
+      content: |
+        ---
+        name: rightsizer
+        description: Proposes instance right-sizing for a given service
+        ---
+        You right-size AWS compute. Given a service, recommend a cheaper instance type.
+  mcpServers:
+    # Default: the AgentOps control-plane MCP (search/get/metrics + safe management
+    # tools). The agent authenticates with its own worker token + agent id, which the
+    # chart injects as env vars (expanded by the Claude Code SDK at .mcp.json load).
+    - name: agentops
+      type: http
+      url: https://kaop.example.com/internal/mcp
+      headers:
+        Authorization: "Bearer ${AGENTOPS_MCP_TOKEN}"
+        X-Agent-Id: "${AGENTOPS_AGENT_ID}"
+controlplane:
+  url: https://kaop.example.com
+  workerToken:
+    value: wt_example_token
+llm:
+  anthropicApiKey:
+    value: sk-ant-example

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agent-base.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "agent-base.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: a2a
+      port: {{ .Values.service.port }}
+      targetPort: a2a
+      protocol: TCP

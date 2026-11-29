@@ -1,0 +1,8 @@
+apiVersion: v2
+appVersion: 0.1.3446
+description: AgentOps maintained base agent — self-contained, config-driven Claude
+  Code worker. Deploy one agent per release with your own instructions, skills, MCP
+  servers, model, and LLM key.
+name: agentops-agent-base
+type: application
+version: 0.1.3446

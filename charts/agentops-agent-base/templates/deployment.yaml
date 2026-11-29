@@ -1,0 +1,267 @@
+{{- $caConfigMap := (.Values.caBundle).existingConfigMap }}
+{{- /* A complete bundle replaces the image's trust store as is: no init container, so no shell in the image. */}}
+{{- $caComplete := and $caConfigMap (.Values.caBundle).complete }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent-base.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.keda.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  {{- /* Never surge: the replacement must not need a pod the namespace quota cannot spare, at any
+         agent count. The cost is a gap for the drain instead of a handover -- accepted deliberately.
+         maxUnavailable stays >= 1; Kubernetes rejects a strategy with both values at zero. */}}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "agent-base.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "agent-base.commonLabels" . | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      {{- /* The apiserver credential, mounted only when the chart actually binds this SA to a
+             ClusterRole. A hosted customer agent binds none, so it carried a cluster identity it had
+             no use for -- a credential an escaped or prompt-injected agent could walk out with.
+             `faultInjection` is checked separately because it grants without needing `rbac.create`. */}}
+      automountServiceAccountToken: {{ or .Values.rbac.create (.Values.rbac.faultInjection).enabled | default false }}
+      {{- /* Derived, not overridable: the kubelet counts preStop + drain against this one clock. */}}
+      terminationGracePeriodSeconds: {{ include "agent-base.shutdownBudget" . }}
+      serviceAccountName: {{ include "agent-base.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- /* Own list wins, else the parent's `global.imagePullSecrets`. This chart is published
+           standalone, so `global` can be absent: `(.Values.global)` keeps that a no-op rather
+           than a nil-pointer render error. */}}
+      {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and $caConfigMap (not $caComplete) }}
+      initContainers:
+        - name: ca-bundle
+          image: {{ include "agent-base.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command: ["/bin/sh", "-c", "awk 1 /etc/ssl/certs/ca-certificates.crt /etc/agentops/ca/* > /etc/agentops/ca-bundle/ca-certificates.crt"]
+          volumeMounts:
+            - name: ca-certs
+              mountPath: /etc/agentops/ca
+              readOnly: true
+            - name: ca-bundle
+              mountPath: /etc/agentops/ca-bundle
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "agent-base.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: a2a
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          env:
+            - name: AGENTOPS_AGENT_ID
+              value: {{ .Values.agent.agentId | quote }}
+            {{- /*
+            The replica id env var is deliberately never set, KEDA or not, so every replica keeps the
+            random per-process id the SDK mints. It used to be pinned to the agent id under KEDA, to give
+            the ScaledObject a static queue-depth URL naming a worker id guaranteed to exist — which made
+            every replica share one, and the boot MCP credential keyed on that id was then revoked by each
+            replica's start-up. The trigger now polls the agent-scoped /workers/queue-depth, which
+            resolves the agent from the worker token, so no static URL needs a replica id.
+
+            A template comment rather than a YAML one on purpose: the chart tests assert the pin's absence
+            by string, and a rendered comment naming the variable would satisfy that search.
+            */}}
+            {{- if .Values.agent.displayName }}
+            # Overrides the image-baked agent-card name so a generic catalog worker registers under
+            # its operator-chosen display name. Only set when a displayName is supplied — a
+            # config-driven worker without one keeps its baked/configmap name.
+            - name: AGENTOPS_AGENT_NAME
+              value: {{ .Values.agent.displayName | quote }}
+            {{- end }}
+            - name: AGENTOPS_URL
+              value: {{ .Values.controlplane.url | quote }}
+            - name: AGENTOPS_WORKER_ENDPOINT_URL
+              value: "http://{{ include "agent-base.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}"
+            - name: AGENTOPS_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agent-base.workerTokenSecretName" . }}
+                  key: {{ .Values.controlplane.workerToken.key | default "token" }}
+                  optional: false
+            - name: AGENTOPS_WORKER_PORT
+              value: {{ .Values.service.port | quote }}
+            # The same number the grace period is derived from. The SDK reads it without enforcing
+            # it — the drain is cooperative and the kubelet is the hard deadline — so this is here
+            # for when it does, not because it bounds anything today.
+            - name: AGENTOPS_WORKER_DRAIN_TIMEOUT_SECONDS
+              value: {{ include "agent-base.runDrainSeconds" . | quote }}
+            - name: AGENTOPS_AGENT_CONFIG_DIR
+              value: /etc/agentops/agent
+            {{- with .Values.agent.instructionsFilename }}
+            # On-disk prompt filename; matches the ConfigMap key. Blank keeps the image's own default.
+            - name: AGENTOPS_INSTRUCTIONS_FILENAME
+              value: {{ . | quote }}
+            {{- end }}
+            {{- $llmMode := include "agent-base.llmMode" . }}
+            {{- if and (eq $llmMode "byo") (or .Values.llm.anthropicApiKey.value .Values.llm.anthropicApiKey.existingSecret) }}
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agent-base.llmSecretName" . }}
+                  key: {{ .Values.llm.anthropicApiKey.key | default "ANTHROPIC_API_KEY" }}
+                  optional: false
+            {{- end }}
+            {{- if and (eq $llmMode "cloud") .Values.llm.credentialRef }}
+            - name: AGENTOPS_LLM_CREDENTIAL_REF
+              value: {{ .Values.llm.credentialRef | quote }}
+            {{- end }}
+            {{- if .Values.agent.sourceCommit }}
+            # Feeds the SDK's infer_source_state (skips git in-container) so the worker reports a real
+            # deploy commit in its heartbeat → agent_generation_history shows a COMMIT instead of blank.
+            - name: AGENTOPS_SOURCE_COMMIT
+              value: {{ .Values.agent.sourceCommit | quote }}
+            - name: AGENTOPS_SOURCE_DIRTY
+              value: "false"
+            {{- end }}
+            # The image this pod runs, rendered from the same values as the container's own image, so each
+            # run records the image that served it.
+            - name: AGENTOPS_IMAGE
+              value: {{ include "agent-base.image" . | quote }}
+            {{- if .Values.agent.versionName }}
+            # Operator-chosen version label; surfaced as sdk_version in the worker's location metadata.
+            - name: AGENTOPS_VERSION
+              value: {{ .Values.agent.versionName | quote }}
+            {{- end }}
+            # Per-replica location for the Agents view. Namespace/pod come from the downward API;
+            # without these the Instances table shows "—" for Cluster/Namespace.
+            - name: AGENTOPS_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: AGENTOPS_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- with .Values.clusterName }}
+            - name: AGENTOPS_CLUSTER_NAME
+              value: {{ . | quote }}
+            {{- end }}
+            - name: HOME
+              value: /home/agentops
+            {{- if $caConfigMap }}
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: REQUESTS_CA_BUNDLE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/ssl/certs/ca-certificates.crt
+            {{- end }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: agent-config
+              mountPath: /etc/agentops/agent
+              readOnly: true
+            {{- if .Values.agent.skills }}
+            - name: agent-skills
+              mountPath: /etc/agentops/agent/skills
+              readOnly: true
+            {{- end }}
+            {{- if .Values.agent.agents }}
+            # Claude Agent SDK discovers these as subagents via setting_sources (cwd/.claude/agents).
+            - name: agent-agents
+              mountPath: /etc/agentops/agent/.claude/agents
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/agentops
+            {{- if $caConfigMap }}
+            - name: {{ ternary "ca-certs" "ca-bundle" $caComplete }}
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            {{- end }}
+          readinessProbe:
+            tcpSocket:
+              port: a2a
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: a2a
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- $preStop := include "agent-base.preStopDrainSeconds" . | int }}
+          {{- if gt $preStop 0 }}
+          # Endpoint removal is asynchronous with the SIGTERM; hold the process open until it lands.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep {{ $preStop }}"]
+          {{- end }}
+      volumes:
+        - name: agent-config
+          configMap:
+            name: {{ include "agent-base.fullname" . }}-config
+        {{- if .Values.agent.skills }}
+        - name: agent-skills
+          configMap:
+            name: {{ include "agent-base.fullname" . }}-skills
+        {{- end }}
+        {{- if .Values.agent.agents }}
+        - name: agent-agents
+          configMap:
+            name: {{ include "agent-base.fullname" . }}-agents
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        {{- if $caConfigMap }}
+        - name: ca-certs
+          configMap:
+            name: {{ $caConfigMap | quote }}
+        {{- if not $caComplete }}
+        - name: ca-bundle
+          emptyDir: {}
+        {{- end }}
+        {{- end }}
+      {{- /* Own key wins when non-empty, else global — a parent chart's `global.nodeSelector`. */}}
+      {{- with (.Values.nodeSelector | default ((.Values.global).nodeSelector | default dict)) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.tolerations | default ((.Values.global).tolerations | default list)) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,95 @@
+{{- $_ := required "agent.agentId is required" .Values.agent.agentId -}}
+{{- $_ := required "agent.instructions is required (the agent prompt → the instructions file)" .Values.agent.instructions -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent-base.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+data:
+  {{- /* A quoted (JSON) scalar, never a hand-indented block scalar: block-scalar indentation
+  auto-detection reads the indent from the content's first non-empty line, so instructions whose
+  own first line starts with whitespace either fail to parse or are silently de-indented.
+  toJson is safe for every string this chart can receive, from any values emitter. */}}
+  {{ .Values.agent.instructionsFilename | default "CLAUDE.md" }}: {{ .Values.agent.instructions | toJson }}
+  {{- /* The mounted model outranks the image's own agent-spec.yaml, so an image that owns its model opts out. */}}
+  {{- if not .Values.agent.modelFromImage }}
+  model: {{ .Values.agent.model | default "claude-sonnet-4-6" | quote }}
+  {{- end }}
+  {{- /* The judge's rules file (revision `judge` section), already rendered to JSON by the control plane. */}}
+  {{- with .Values.agent.judgeRules }}
+  judge.json: {{ . | toJson }}
+  {{- end }}
+  display_name: {{ .Values.agent.displayName | default .Values.agent.agentId | quote }}
+  {{- with .Values.agent.description }}
+  description: {{ . | toJson }}
+  {{- end }}
+  {{- with .Values.agent.capabilities }}
+  capabilities: |-
+{{ toJson . | indent 4 }}
+  {{- end }}
+  {{- with .Values.agent.labels }}
+  labels: |-
+{{ toJson . | indent 4 }}
+  {{- end }}
+  {{- if or .Values.agent.mcpServers .Values.agent.managedMcpServers }}
+  .mcp.json: |-
+    {{- /* Two lists, one file. agent.mcpServers is the operator's and is never written by any
+    AgentOps surface; agent.managedMcpServers is ours (the Add/Edit wizard's group mode emits the
+    control-plane gateway there). They are merged rather than replaced because Helm replaces lists
+    wholesale, so a wizard-emitted upgrade that wrote the operator's key would delete servers it
+    cannot see — their definitions are deliberately never persisted control-plane side. Managed
+    entries range last so a name collision resolves to ours, which is the one being set on purpose. */}}
+    {{- $servers := dict }}
+    {{- range concat (default list .Values.agent.mcpServers) (default list .Values.agent.managedMcpServers) }}
+    {{- $entry := dict }}
+    {{- if .type }}{{ $_ := set $entry "type" .type }}{{ end }}
+    {{- if .command }}{{ $_ := set $entry "command" .command }}{{ end }}
+    {{- if .args }}{{ $_ := set $entry "args" .args }}{{ end }}
+    {{- if .env }}{{ $_ := set $entry "env" .env }}{{ end }}
+    {{- if .url }}{{ $_ := set $entry "url" .url }}{{ end }}
+    {{- if .headers }}{{ $_ := set $entry "headers" .headers }}{{ end }}
+    {{- $_ := set $servers (required "each MCP server entry needs a name" .name) $entry }}
+    {{- end }}
+{{ dict "mcpServers" $servers | toPrettyJson | indent 4 }}
+  {{- end }}
+{{- if .Values.agent.skills }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent-base.fullname" . }}-skills
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+data:
+  {{- range .Values.agent.skills }}
+  {{- $id := required "each agent.skills entry needs an id" .id }}
+  {{- if not (regexMatch "^[A-Za-z0-9._-]+$" $id) }}
+  {{- fail (printf "agent.skills id %q is invalid: use only letters, numbers, '.', '_' or '-'" $id) }}
+  {{- end }}
+  {{- /* Quoted for the same reason as the prompt scalar above: skill content is arbitrary operator
+  markdown, and a block scalar corrupts or rejects content whose first line is indented. */}}
+  {{ printf "%s.md" $id | quote }}: {{ required "each agent.skills entry needs content" .content | toJson }}
+  {{- end }}
+{{- end }}
+{{- if .Values.agent.agents }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent-base.fullname" . }}-agents
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+data:
+  {{- range .Values.agent.agents }}
+  {{- $id := required "each agent.agents entry needs an id" .id }}
+  {{- if not (regexMatch "^[A-Za-z0-9._-]+$" $id) }}
+  {{- fail (printf "agent.agents id %q is invalid: use only letters, numbers, '.', '_' or '-'" $id) }}
+  {{- end }}
+  {{- /* Quoted for the same reason as the prompt scalar above. */}}
+  {{ printf "%s.md" $id | quote }}: {{ required "each agent.agents entry needs content" .content | toJson }}
+  {{- end }}
+{{- end }}

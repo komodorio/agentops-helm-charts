@@ -1,0 +1,86 @@
+{{- if .Values.autoscaling.keda.enabled }}
+{{- /*
+Plain bearer auth, on purpose: pre-2.18 KEDA's authMode takes a single value and produces a single
+header, so this request can only ever carry one credential. The control plane's worker-token path
+accepts the token alone (no X-Agent-Id) when worker auth is on and the credential is unmistakably a
+worker token (`wt_…`), so bearer-only is sufficient and needs no second header. The scaler's
+parameter name matters too: "bearerToken" is
+only recognized from KEDA 2.18 on, while "token" works on every version back to what we've verified
+(see values.yaml's `autoscaling.keda` comment for the floor).
+*/}}
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ include "agent-base.fullname" . }}-keda-auth
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+spec:
+  secretTargetRef:
+    - parameter: token
+      name: {{ include "agent-base.workerTokenSecretName" . }}
+      key: {{ .Values.controlplane.workerToken.key | default "token" }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "agent-base.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "agent-base.fullname" . }}
+    kind: Deployment
+  minReplicaCount: {{ .Values.autoscaling.keda.minReplicaCount }}
+  maxReplicaCount: {{ .Values.autoscaling.keda.maxReplicaCount }}
+  {{- /*
+  KEDA only honors pollingInterval/cooldownPeriod when the target can scale to/from zero
+  (minReplicaCount: 0, or idleReplicaCount/useCachedMetrics — neither used by this chart).
+  At minReplicaCount >= 1 they're inert, and KEDA warns on install/upgrade if they're set.
+  */}}
+  {{- if eq (int .Values.autoscaling.keda.minReplicaCount) 0 }}
+  pollingInterval: {{ .Values.autoscaling.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.autoscaling.keda.cooldownPeriod }}
+  {{- end }}
+  {{- /*
+  Scale-in is the dangerous direction: the HPA picks which pod to remove without knowing which one holds
+  a run, so removals are paced to one pod per period and only after the queue has stayed low for the
+  stabilization window. Defaulted here too, so `--reuse-values` from an older release still renders.
+  */}}
+  {{- $scaleDown := .Values.autoscaling.keda.scaleDown | default dict }}
+  {{- /*
+  KEDA's webhook rejects a derived HPA name `keda-hpa-<name>` over 63 chars, so only those get an explicit
+  one; shorter names stay KEDA's default so no live HPA is renamed.
+  */}}
+  {{- $hpaDefault := printf "keda-hpa-%s" (include "agent-base.fullname" .) }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      {{- if gt (len $hpaDefault) 63 }}
+      name: {{ printf "%s-%s" (regexReplaceAll "-+$" (trunc 54 $hpaDefault) "") (sha256sum $hpaDefault | trunc 8) }}
+      {{- end }}
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ hasKey $scaleDown "stabilizationWindowSeconds" | ternary $scaleDown.stabilizationWindowSeconds 300 }}
+          policies:
+            - type: Pods
+              value: {{ hasKey $scaleDown "podsPerPeriod" | ternary $scaleDown.podsPerPeriod 1 }}
+              periodSeconds: {{ hasKey $scaleDown "periodSeconds" | ternary $scaleDown.periodSeconds 60 }}
+  triggers:
+    - type: metrics-api
+      metadata:
+        {{- /*
+        Agent-scoped and replica-less on purpose: the control plane resolves the agent from the worker
+        token this trigger authenticates with, so the URL names no worker_id. The replica-addressed
+        /workers/<worker_id>/queue-depth needs a registered row holding that exact string, which is why
+        this chart used to pin AGENTOPS_WORKER_ID to the agent id on every replica — see deployment.yaml
+        for what sharing one id cost. A cluster still running an older chart keeps polling the
+        replica-addressed route, which is kept for exactly that reason.
+        */}}
+        url: {{ printf "%s/api/v1/workers/queue-depth" .Values.controlplane.url | quote }}
+        valueLocation: queued
+        targetValue: {{ .Values.autoscaling.keda.queueDepthPerReplica | quote }}
+        authMode: "bearer"
+      authenticationRef:
+        name: {{ include "agent-base.fullname" . }}-keda-auth
+{{- end }}

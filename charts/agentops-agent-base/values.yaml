@@ -1,0 +1,278 @@
+# -- Whether to install this agent at all. Standalone (a `helm install` of this chart) this changes
+# nothing: `condition:` is a PARENT-chart mechanism, so the templates render regardless — no
+# template in this chart reads it. It exists so a parent chart can carry `condition:
+# chatAgent.enabled` for an agent it bundles — a condition naming a key the subchart does not have
+# renders the subchart unconditionally and the switch silently does nothing.
+enabled: true
+
+# -- Container image for the agent-base worker. Published to GHCR alongside the
+# chart (same registry), so the defaults pull from there.
+image:
+  registry: ghcr.io                  # registry host; combined as <registry>/<repository>:<tag>
+  repository: komodorio/agentops-agent-base
+  tag: ""                            # defaults to chart appVersion when blank
+  pullPolicy: Always
+imagePullSecrets: []                 # [{name: my-regcred}] for private registry pull access
+
+# Optional override of the generated resource name (defaults to <release>-agentops-agent-base).
+fullnameOverride: ""
+
+replicaCount: 1
+# static replica count. Ignored when autoscaling.keda.enabled is true (KEDA/the HPA
+# it creates owns replica count instead).
+
+# -- Optional KEDA-based autoscaling (https://keda.sh), driven by this agent's own control-plane
+# queue depth. Disabled by default — the chart works identically whether or not KEDA happens to be
+# installed in the target cluster; if it isn't, the ScaledObject this renders simply won't be
+# reconciled by anything, which is harmless. Requires KEDA >= 2.10 with the metrics-api scaler
+# (verified at 2.10 and 2.17.2; also confirmed working on 2.20.1). The scaler sends only the worker
+# bearer token — no second header — which the control plane accepts alone for a token minted with
+# the `wt_` prefix. A worker token minted before that prefix existed still authenticates the normal
+# way but cannot use this header-less path: rotate it (re-issue the worker token for this agentId —
+# re-running agent creation, or the equivalent management call, mints a fresh one and invalidates the
+# old) and `helm upgrade` this release with the new value (or update the Secret the release
+# references) to pick it up. Do this as two deliberate steps, not two commands typed back to back:
+# rotation retires the old token immediately, and the running pod is down from that moment until the
+# upgrade lands the new one — there is no way to rotate without a gap.
+autoscaling:
+  keda:
+    enabled: false
+    # Set true to let KEDA scale this agent's Deployment.
+    minReplicaCount: 1
+    # Floor replica count KEDA will never scale below. Set to 0 to allow scale-to-zero
+    # when the queue is empty; default is 1 so the agent stays warm unless you opt into
+    # cold starts.
+    # 0 is safe from the first deploy: the queue-depth poll authenticates on the worker token
+    # alone and reads the agent off it, so it needs no registered replica to address.
+    maxReplicaCount: 5
+    # Ceiling replica count KEDA will never scale above.
+    pollingInterval: 30
+    # Seconds between polls of the control plane's queue-depth endpoint. Lower = more
+    # responsive scaling, more requests against the control plane. Only takes effect when
+    # minReplicaCount: 0 (scale-to-zero) — KEDA ignores it at minReplicaCount >= 1, so the
+    # chart intentionally omits it from the rendered ScaledObject in that case.
+    cooldownPeriod: 300
+    # Seconds the queue must stay below threshold before KEDA scales back down. Higher
+    # = fewer flaps, slower scale-down. Only takes effect when minReplicaCount: 0
+    # (scale-to-zero) — KEDA ignores it at minReplicaCount >= 1, so the chart intentionally
+    # omits it from the rendered ScaledObject in that case.
+    queueDepthPerReplica: 1
+    # Target unfinished runs per replica — waiting plus the one in flight. KEDA sizes the
+    # Deployment so that (unfinished runs ÷ this number), rounded up, replicas are running.
+    # 1 is not a tuning choice: the control plane hands a worker one run at a time
+    # (`claim_next_run` refuses a second while it holds one), so a replica's capacity IS 1 and
+    # any higher value asks KEDA to fit work into replicas that cannot take it. It was 5, which
+    # meant six simultaneous invocations before a second replica appeared.
+    scaleDown:
+      # HPA scale-down behaviour: wait this long after the queue drops before removing any replica,
+      # then remove at most `podsPerPeriod` per `periodSeconds`. Kubernetes cannot tell which pod holds
+      # a run, so pacing is what limits how many in-flight runs one dip in the queue can interrupt.
+      stabilizationWindowSeconds: 300
+      podsPerPeriod: 1
+      periodSeconds: 60
+
+# -- The agent's identity and "essence". Rendered into a mounted ConfigMap.
+agent:
+  agentId: ""                        # REQUIRED. logical id → AGENTOPS_AGENT_ID; also the Fleet id
+  displayName: ""                    # human label; defaults to agentId when blank
+  description: ""                    # agent-card description; blank omits it
+  sourceCommit: ""                   # deploy commit sha → AGENTOPS_SOURCE_COMMIT (generation history); blank omits it
+  versionName: ""                    # operator version label → AGENTOPS_VERSION (sdk_version); blank omits it
+  model: claude-sonnet-4-6           # Claude model id
+  modelFromImage: false              # true mounts no model, so the image's agent-spec.yaml picks it (imported agents)
+  capabilities: {}                   # advertised on the agent card. Chat is opt-in: {chat: true} enables
+                                     # chat; omitted/{chat: false} → Run-only.
+  labels: {}                         # key-value labels sent on heartbeat (e.g. {role: project-assistant})
+  instructions: ""                   # the agent prompt → rendered to the instructions file (below). REQUIRED in practice.
+  instructionsFilename: ""           # ConfigMap key the worker reads the prompt from; blank → CLAUDE.md (ADK base uses `instructions`).
+  judgeRules: ""                     # a judge revision's rules, as JSON → the judge.json file the Base Evaluator reads (/etc/agentops/agent/judge.json); blank mounts none
+  skills: []                         # each rendered to skills/<id>.md
+    # - id: triage
+    #   content: |
+    #     # Triage skill
+    #     ...
+  agents: []                         # Claude Agent SDK subagents; each rendered to .claude/agents/<id>.md
+    # - id: reviewer
+    #   content: |
+    #     ---
+    #     name: reviewer
+    #     description: Reviews changes for correctness
+    #     ---
+    #     You are a careful code reviewer. ...
+  mcpServers: []                     # yours — rendered into .mcp.json, never written by AgentOps
+    # Default integration is the AgentOps control-plane MCP (http). Authenticate with
+    # ${AGENTOPS_MCP_TOKEN}: it is not in the pod env at start-up, so it survives that
+    # expansion pass, and the SDK resolves it once the worker has registered and pulled
+    # its boot credentials. The worker token authenticates the transport and does not
+    # belong in a tool config.
+    # - name: agentops
+    #   type: http
+    #   url: https://<your-account-host>/internal/mcp
+    #   headers:
+    #     Authorization: "Bearer ${AGENTOPS_MCP_TOKEN}"
+    #     X-Agent-Id: "${AGENTOPS_AGENT_ID}"
+    # Or any other MCP server, e.g. a stdio one:
+    # - name: github
+    #   type: stdio
+    #   command: npx
+    #   args: ["-y", "@modelcontextprotocol/server-github"]
+    #   env: { GITHUB_TOKEN: "..." }
+  managedMcpServers: []              # AgentOps' — same shape, merged into the same .mcp.json
+    # Owned by AgentOps surfaces (the Add/Edit agent wizard's MCP "group" mode emits the
+    # control-plane gateway here). Kept separate from mcpServers above because Helm replaces
+    # lists rather than merging them: a wizard-emitted `helm upgrade` writing your key would
+    # silently drop servers it has no way to see, since their definitions are deliberately
+    # never persisted control-plane side. On a name collision this list wins.
+
+# -- Control-plane connection + worker auth.
+controlplane:
+  url: ""                            # REQUIRED. e.g. https://<your-account-host> → AGENTOPS_URL
+  workerToken:                       # REQUIRED. how the agent authenticates its heartbeat
+    value: ""                        # inline token → rendered into the chart's Secret
+    existingSecret: ""               # OR reference a pre-existing Secret instead of inlining
+    key: token                       # key within existingSecret (or the rendered Secret)
+
+# -- LLM API key. Provide EXACTLY ONE of the two modes.
+llm:
+  disabled: false                      # true → skip LLM validation entirely (for workers that don't call an LLM)
+  # Which mode is authoritative: "byo" | "cloud" | "" (infer). Set it and the chart reads ONLY that
+  # mode's fields, ignoring the other — so a `helm upgrade` that leaves a stale key from the previous
+  # mode (Helm merges release values) can't trip the "exactly one" check or ship the wrong credential.
+  #   byo   → the key is a native ANTHROPIC_API_KEY rendered from a Secret (anthropicApiKey below); this
+  #           covers both plain BYO and "Managed by me" (the customer's own gateway — same on-pod key,
+  #           the routing base URL is delivered separately by the control plane).
+  #   cloud → the worker fetches a control-plane-managed credential at boot (credentialRef below);
+  #           this covers Komodor's managed gateway and a Komodor-fronted BYO provider key.
+  # Blank keeps the legacy behaviour: infer the mode and require exactly one of the two below.
+  mode: ""
+  # Mode A (BYO): your own key → rendered into a Secret → ANTHROPIC_API_KEY. Agent calls Anthropic directly.
+  anthropicApiKey:
+    value: ""                        # inline key
+    existingSecret: ""               # OR reference an existing Secret
+    key: ANTHROPIC_API_KEY
+  # Mode B (CP-managed): agent fetches the key from the control plane at boot. Secrets stay in CP.
+  credentialRef: ""                  # integration/credential id; blank disables this mode
+
+# -- Trust an internal CA (a gateway, MCP server or control plane behind a private CA or TLS-inspecting
+# proxy) on top of the public roots. Every PEM file in this ConfigMap is added:
+#   kubectl -n <release-namespace> create configmap internal-ca --from-file=ca.crt=/path/to/ca.crt
+caBundle:
+  existingConfigMap: ""
+  # true: the ConfigMap's ca-certificates.crt is a whole trust store (public roots included). It replaces the
+  # image's own as is, with no init container, so an image with no shell works too. Koperator sets it.
+  complete: false
+
+# -- Extra environment for the container (advanced).
+env: []                              # [{name: FOO, value: bar}] or [{name: X, valueFrom: {...}}]
+
+# Human-readable cluster name stamped onto every replica (AGENTOPS_CLUSTER_NAME) so the
+# Agents view can show where each instance runs. Empty → the env var is omitted.
+# Namespace and pod are always injected from the downward API.
+clusterName: ""
+
+# -- Shutdown budget. `terminationGracePeriodSeconds` is derived from these three, never set
+# directly, so it can't be shorter than the drain it has to cover.
+preStopDrainSeconds: 5      # let endpoints drop before the process is signalled
+runDrainSeconds: 900        # how long a worker may keep finishing in-flight runs after SIGTERM
+shutdownExitMarginSeconds: 90  # headroom for the final reports; the terminal report retries ~60s
+
+# -- Pod scheduling / sizing.
+resources:
+  requests: { cpu: 50m, memory: 192Mi }
+  limits:   { cpu: 750m, memory: 1Gi }
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations:
+  # -- A run is not resumable: Karpenter consolidating this pod away mid-run loses the work.
+  karpenter.sh/do-not-disrupt: "true"
+
+# -- Hardened defaults (carried from the operator's manifest builder).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: ["ALL"] }
+
+# -- Networking.
+service:
+  type: ClusterIP
+  port: 8010                         # AGENTOPS_WORKER_PORT
+serviceAccount:
+  create: true
+  name: ""                           # defaults to the release fullname
+  annotations: {}
+
+# -- Cluster access, for workers that investigate the cluster they run in (e.g. kubernetes-rca in
+# local/kubectl mode). Off by default — most workers reach an external API and need none of this.
+rbac:
+  # Grants cluster-wide READ: a binding to Kubernetes' own aggregated `view` ClusterRole (every
+  # namespaced resource, plus CRDs labelled aggregate-to-view) and a supplemental ClusterRole for
+  # the cluster-scoped reads `view` omits (nodes, PVs, storage classes, CRDs, API services,
+  # metrics). Secrets and pods/exec are NOT included — see below.
+  create: false
+
+  # Extra read rules for CRD groups that do NOT aggregate to `view`. The RCA domain skills know
+  # about these; add the ones your cluster actually runs. Keep verbs read-only.
+  #   - apiGroups: ["argoproj.io"]
+  #     resources: ["applications", "applicationsets", "approjects", "rollouts"]
+  #     verbs: ["get", "list", "watch"]
+  #   - apiGroups: ["karpenter.sh", "karpenter.k8s.aws"]
+  #     resources: ["nodepools", "nodeclaims", "ec2nodeclasses"]
+  #     verbs: ["get", "list", "watch"]
+  #   - apiGroups: ["keda.sh", "kafka.strimzi.io", "source.toolkit.fluxcd.io"]
+  #     resources: ["*"]
+  #     verbs: ["get", "list", "watch"]
+  extraRules: []
+
+  exec:
+    # `create` on pods/exec. Not read-only, and not granted by rbac.create on its own: Kubernetes
+    # has no read-only exec, so this lets the agent run any command the target container's own user
+    # can. Grant it only if you want in-pod diagnostics (e.g. `redis-cli INFO`,
+    # `rabbitmq-diagnostics`).
+    #
+    # Requires rbac.create: true — with rbac.create false, everything below renders nothing. That
+    # is deliberate (exec is useless without the read access needed to find a pod to exec into),
+    # but it does mean setting only these values is silently a no-op.
+    #
+    # Prefer listing namespaces — that renders a Role per namespace instead of a ClusterRole.
+    # Caveat: a namespace listed here must already exist, or the install fails.
+    namespaces: []
+    # Every namespace instead. Deliberate opt-in; `namespaces` is ignored when this is true.
+    clusterWide: false
+
+  secrets:
+    # Cluster-wide Secret READ. Off by default, and worth leaving off: it hands every Secret in the
+    # cluster to an agent that has a shell. Its only real benefit is Helm release history (Helm
+    # stores releases in Secrets), which the RCA change-timeline skill treats as optional — it
+    # detects the Forbidden and continues with the other change-detection paths.
+    read: false
+
+  # Full read-write on the resource kinds a disposable-infrastructure worker provisions and tears
+  # down itself (e.g. golden-scenario `scenario-runner`, whose fixture scripts kubectl-apply and
+  # kubectl-delete an entire scenario namespace's contents). This is NOT a read-only or
+  # narrowly-scoped grant like everything else in this file — treat it as namespace-admin over
+  # EVERY namespace in the cluster (the ClusterRoleBinding is not limited to namespaces the worker
+  # itself created), Secrets included. Independent of `rbac.create` (it carries its own
+  # get/list/watch per resource kind, so it needs no `view` binding as a prerequisite) and off by
+  # default for the same reason `rbac.create` is: a chart must never grant broad write implicitly.
+  #
+  # Blast radius, concretely: write on `secrets` + `serviceaccounts` together is a token-harvesting
+  # path — this identity can create a ServiceAccount in any namespace, then read the token Secret
+  # Kubernetes auto-issues for it, borrowing whatever RBAC that other ServiceAccount carries. Enable
+  # this only for a worker whose fixture scripts are trusted, reviewed content, on a cluster with
+  # nothing else sensitive sharing it.
+  #
+  # A ClusterRole/ClusterRoleBinding, not the per-namespace Role `rbac.exec.namespaces` prefers:
+  # the whole point of this worker shape is namespaces it creates and deletes on the fly, so there
+  # is no stable namespace list to bind a Role into ahead of time.
+  faultInjection:
+    enabled: false
+
+# -- Create the target namespace as part of the release (opt-in).
+namespace:
+  create: false
+  name: ""

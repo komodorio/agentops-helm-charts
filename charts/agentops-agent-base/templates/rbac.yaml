@@ -1,0 +1,219 @@
+{{- /*
+Cluster access for workers that investigate the cluster they run in (e.g. kubernetes-rca in
+local/kubectl mode, whose read-only RBAC binding IS its security boundary). Off by default: most
+workers reach an external API and need no Kubernetes access at all, and a chart must never grant
+cluster-wide read implicitly.
+
+Read access leans on Kubernetes' own aggregated `view` ClusterRole rather than a hand-maintained
+resource list, so CRDs that opt in via `rbac.authorization.k8s.io/aggregate-to-view: "true"` are
+covered as they are installed. `view` deliberately excludes Secrets.
+*/ -}}
+{{- if .Values.rbac.create }}
+{{- $sa := include "agent-base.serviceAccountName" . -}}
+{{- $fullname := include "agent-base.fullname" . -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fullname }}-view
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- /*
+What `view` misses: cluster-scoped reads an investigation genuinely needs (node pressure, volume
+binding, which CRDs/APIs the cluster even has), plus any extraRules the operator adds for CRD
+groups that do not aggregate to view.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $fullname }}-cluster-read
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses", "volumeattachments", "csidrivers", "csinodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apiregistration.k8s.io"]
+    resources: ["apiservices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list"]
+  {{- if .Values.rbac.secrets.read }}
+  {{- /* Opt-in only. See the warning on rbac.secrets.read in values.yaml. */}}
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+  {{- with .Values.rbac.extraRules }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fullname }}-cluster-read
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fullname }}-cluster-read
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+{{- /*
+pods/exec — the one grant here that is not read-only. Kubernetes has no read-only exec: `create` on
+the subresource lets the caller run any command the target container's own user can. So it is a
+separate opt-in from rbac.create, and namespace-scoped Roles are the preferred shape.
+*/}}
+{{- if or .Values.rbac.exec.clusterWide .Values.rbac.exec.namespaces }}
+{{- if .Values.rbac.exec.clusterWide }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $fullname }}-exec
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    # `create` only. The API defines GET on the exec subresource too, but kubectl always POSTs, so
+    # granting `get` would widen the rule without enabling anything the agent actually does.
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fullname }}-exec
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fullname }}-exec
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+{{- else }}
+{{- range .Values.rbac.exec.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-exec
+  namespace: {{ . }}
+  labels:
+    {{- include "agent-base.commonLabels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    # `create` only. The API defines GET on the exec subresource too, but kubectl always POSTs, so
+    # granting `get` would widen the rule without enabling anything the agent actually does.
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-exec
+  namespace: {{ . }}
+  labels:
+    {{- include "agent-base.commonLabels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-exec
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /*
+Full read-write on namespaces plus the resource kinds a disposable-infrastructure worker's own
+fixture scripts kubectl-apply/kubectl-delete (e.g. golden-scenario scenario-runner). Independent of
+rbac.create: it carries its own get/list/watch per resource kind, so it needs no `view` binding as
+a prerequisite. A ClusterRole, not a namespaced Role, because the whole point of this worker shape
+is namespaces it creates and deletes on the fly — there is no stable list to bind a Role into ahead
+of time, unlike rbac.exec.namespaces.
+
+BLAST RADIUS — read this before setting `enabled: true`: the ClusterRoleBinding below covers every
+namespace in the cluster, not just ones this worker itself creates. Combined, the `secrets` and
+`serviceaccounts` write grants are a token-harvesting / impersonation path: this identity can create
+a ServiceAccount in any namespace (including one it did not create), then read the auto-mounted
+token Secret Kubernetes issues for it, effectively borrowing whatever RBAC that other ServiceAccount
+carries. That is a materially bigger blast radius than "manages its own scenario namespaces," and is
+why this flag is off by default and is not scoped down to `rbac.exec.namespaces`-style per-namespace
+Roles: there is no namespace list stable enough to scope it to. Enable this only for a worker whose
+fixture scripts are trusted content (e.g. reviewed golden-scenario authoring), on a cluster where
+nothing else sensitive shares that same cluster.
+*/ -}}
+{{- /* Parenthesised on purpose: a `--reuse-values` upgrade pins the INSTALLED chart's defaults, so
+on a release older than this key `.Values.rbac.faultInjection` is nil and a bare read panics. */ -}}
+{{- if (.Values.rbac.faultInjection).enabled }}
+{{- $sa := include "agent-base.serviceAccountName" . -}}
+{{- /* No `-}}` on this one: every `{{- end }}` above it trims the newline off the last line of the
+       preceding object, so a right-trim here glues `---` onto it and the two documents merge. With
+       `rbac.create` AND faultInjection both on, that silently swallowed the exec ClusterRoleBinding. */}}
+{{- $fullname := include "agent-base.fullname" . }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $fullname }}-fault-injection
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps", "services", "pods", "serviceaccounts", "secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fullname }}-fault-injection
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fullname }}-fault-injection
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
