@@ -1,7 +1,9 @@
 {{- /* The uninstall policy. The hook has its own ServiceAccount, bound to koperator's
        Roles: an install the claim check refused never created koperator's, and the hook must still run. A
        binding to a Role that does not exist grants nothing. The hook adds only what that RBAC lacks: stopping
-       koperator itself, and in cluster-wide mode deleting the claims. */ -}}
+       koperator itself, and in cluster-wide mode deleting the claims. Only the workloads module deploys agents
+       and claims namespaces: without it there is no policy to apply and no claim to release. */ -}}
+{{- if .Values.modules.workloads.enabled }}
 {{- $clusterWide := include "koperator.clusterWide" . -}}
 {{- $hookAnnotations := dict "helm.sh/hook" "pre-delete" "helm.sh/hook-weight" "-10" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" -}}
 apiVersion: v1
@@ -253,3 +255,4 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- end }}

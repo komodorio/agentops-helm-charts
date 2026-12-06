@@ -107,16 +107,16 @@ spec:
                     \ agent_start_pattern for the reason the other pattern shapes are tagged: all of them\
                     \ are CriterionVariant.PATTERN underneath, so the tag is what lets one discriminated\
                     \ union carry them and the *gate* is what decides which a guardrail may hold. One\
-                    \ predicate a **model** decides: a stated policy, and the model that judges it. Carries\
-                    \ none of the pattern fields, and that is why the criterion is a union rather than\
-                    \ one model with a nullable half. It is also gate-independent: \"no customer identifiers\
-                    \ leave the account\" reads the same in front of a tool call as in front of a model\
-                    \ request. model is the wire name of one of *this account's* selectable models (GET\
-                    \ /llm-providers/selectable), and it is part of the rule rather than platform configuration\
-                    \ because the judge is shown the very content the policy exists to contain. That the\
-                    \ account can actually reach the name is checked when the rule is written \u2014 a\
-                    \ typo caught here is a 422 on a form, and the same typo caught at enforcement time\
-                    \ is a control that refuses everything it covers."
+                    \ predicate a **model** decides: a stated policy, and the model that evaluators it.\
+                    \ Carries none of the pattern fields, and that is why the criterion is a union rather\
+                    \ than one model with a nullable half. It is also gate-independent: \"no customer\
+                    \ identifiers leave the account\" reads the same in front of a tool call as in front\
+                    \ of a model request. model is the wire name of one of *this account's* selectable\
+                    \ models (GET /llm-providers/selectable), and it is part of the rule rather than platform\
+                    \ configuration because the evaluator is shown the very content the policy exists\
+                    \ to contain. That the account can actually reach the name is checked when the rule\
+                    \ is written \u2014 a typo caught here is a 422 on a form, and the same typo caught\
+                    \ at enforcement time is a control that refuses everything it covers."
                   properties:
                     argConditions:
                       description: Conditions on the tool call's top-level arguments, all of which must
@@ -313,7 +313,7 @@ spec:
                     variant:
                       description: 'Which criterion shape this is, and so which gate it can serve: pattern
                         (tool_call), content_pattern (model_request), response_pattern (tool_response),
-                        completion_pattern (model_response), agent_start_pattern (agent_start), or judged
+                        completion_pattern (model_response), agent_start_pattern (agent_start), or evaluated
                         (any gate). Omitted means pattern.'
                       type: string
                   type: object
@@ -381,10 +381,10 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: "criteria: every criterion needs its own shape's fields \u2014 toolPatterns for\
-                \ a pattern criterion, policy and model for a judged one. One carrying neither matches\
+                \ a pattern criterion, policy and model for an evaluated one. One carrying neither matches\
                 \ nothing"
               rule: self.criteria.all(c, has(c.policy) || has(c.model) || has(c.toolPatterns))
-            - message: 'criteria: a judged criterion carries policy and model (optionally timeoutSeconds);
+            - message: 'criteria: an evaluated criterion carries policy and model (optionally timeoutSeconds);
                 a pattern criterion carries toolPatterns and argConditions. Mixing the two shapes in one
                 criterion means neither'
               rule: self.criteria.all(c, (has(c.policy) == has(c.model)) && !(has(c.policy) && has(c.toolPatterns)))
@@ -427,10 +427,10 @@ spec:
                 type: array
               lastAppliedSpec:
                 description: What AgentOps returned for exactly the fields this spec declares, serialized.
-                  Drift is judged against that echo rather than against what was sent, so server-set defaults
-                  and normalization are absorbed once, at write time, instead of reading as a change on
-                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
-                  instead, and is read only by the push that reasserts it.
+                  Drift is evaluated against that echo rather than against what was sent, so server-set
+                  defaults and normalization are absorbed once, at write time, instead of reading as a
+                  change on every resync. A reference AgentOps echoes no counterpart for is recorded as
+                  declared instead, and is read only by the push that reasserts it.
                 type: string
               observedGeneration:
                 description: The metadata.generation this status was computed from.

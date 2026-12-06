@@ -1,19 +1,34 @@
 Koperator {{ .Chart.Version }} is installed in namespace {{ .Release.Namespace }}.
+{{- if .Values.modules.workloads.enabled }}
 {{- if include "koperator.clusterWide" . }}
 It manages agents in every namespace of the cluster except: {{ include "koperator.deniedNamespaces" . | fromJsonArray | join ", " }}
 (the cluster is claimed as {{ include "koperator.holder" . }} in {{ .Values.clusterClaim.namespace }}).
 {{- else }}
 It manages agents in: {{ join ", " .Values.namespaces }} (claimed as {{ include "koperator.holder" . }}).
 {{- end }}
+{{- else if and .Values.modules.autoscaling.enabled .Values.namespaces }}
+Scaling only: it deploys nothing. It scales the Deployments that opt in, in
+{{- if include "koperator.clusterWide" . }} every namespace of the cluster except: {{ include "koperator.deniedNamespaces" . | fromJsonArray | join ", " }}.
+{{- else }}: {{ join ", " .Values.namespaces }}.
+{{- end }}
+{{- end }}
 
 Watch it start:
 
   kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "koperator.fullname" . }}
+{{- if .Values.modules.workloads.enabled }}
 
 Let agents use a Secret or a ServiceAccount you created:
 
   kubectl -n <namespace> label secret <name> agentops.komodor.io/agent-usable=true
   kubectl -n <namespace> label serviceaccount <name> agentops.komodor.io/agent-usable=true
+{{- end }}
+{{- if and .Values.modules.autoscaling.enabled .Values.namespaces }}
+
+Let koperator scale a Deployment it did not deploy, by the agent's id in AgentOps:
+
+  kubectl -n <namespace> label deployment <name> agentops.komodor.io/autoscale=true agentops.komodor.io/agent-id=<agent id>
+{{- end }}
 {{- if .Values.modules.config.enabled }}
 {{- $configNamespace := include "koperator.configNamespace" . }}
 

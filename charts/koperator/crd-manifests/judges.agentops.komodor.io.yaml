@@ -43,25 +43,25 @@ spec:
           spec:
             description: Declared configuration for this Judge. A field set here is reasserted on every
               resync, so an out-of-band change to it is corrected; a field left unset is left to AgentOps.
-              A judge is its own deployed agent with its rules inside, plus the binding that says which
-              agents it grades. A change to judge or model makes a new revision of the judge agent; a
-              change to the graded agents, sample rate, run filter, trust thresholds or tags makes none.
-              Declare an EvalFlow instead to bind an evaluator that already exists.
+              An evaluator is its own deployed agent with its rules inside, plus the binding that says
+              which agents it grades. A change to evaluator or model makes a new revision of the evaluator
+              agent; a change to the graded agents, sample rate, run filter, trust thresholds or tags
+              makes none. Declare an EvalFlow instead to bind an evaluator that already exists.
             properties:
               agentId:
-                description: The judge agent's id. Derived from the name when empty.
+                description: The evaluator agent's id. Derived from the name when empty.
                 type: string
               agentIds:
-                description: The agents whose runs this judge grades.
+                description: The agents whose runs this evaluator grades.
                 items:
                   type: string
                 minItems: 1
                 type: array
               agentIdsRef:
-                description: Names of the agents whose runs this judge grades, resolved against the account's
-                  agents. Each name is an agent's id_slug, or a hosted agent's id (the id_slug without
-                  its '<account-slug>--' prefix); an id that matches more than one agent is refused. Use
-                  this rather than agentIds, for the same reason. Declaring both is refused.
+                description: Names of the agents whose runs this evaluator grades, resolved against the
+                  account's agents. Each name is an agent's id_slug, or a hosted agent's id (the id_slug
+                  without its '<account-slug>--' prefix); an id that matches more than one agent is refused.
+                  Use this rather than agentIds, for the same reason. Declaring both is refused.
                 items:
                   type: string
                 type: array
@@ -70,7 +70,7 @@ spec:
                 minLength: 1
                 type: string
               baseAgentRef:
-                description: 'Name of the Base Evaluator this judge is deployed from, resolved against
+                description: 'Name of the Base Evaluator this evaluator is deployed from, resolved against
                   the account''s agents. The name is an agent''s id_slug, or a hosted agent''s id (the
                   id_slug without its ''<account-slug>--'' prefix); an id that matches more than one agent
                   is refused. Use this rather than baseAgentId: an opaque id is unreadable in review and
@@ -87,8 +87,8 @@ spec:
                 - orphan
                 type: string
               judge:
-                description: 'The judge''s rules: instructions, weighted criteria, worked examples and
-                  the pass threshold.'
+                description: 'The evaluator''s rules: instructions, weighted criteria, worked examples
+                  and the pass threshold.'
                 properties:
                   criteria:
                     items:
@@ -147,7 +147,7 @@ spec:
                     type: number
                 type: object
               model:
-                description: The judge's model. Defaults to the base's.
+                description: The evaluator's model. Defaults to the base's.
                 type: string
               name:
                 description: "The resource's name in AgentOps, unique within the account this namespace\
@@ -172,7 +172,7 @@ spec:
                 minimum: 0.0
                 type: number
               tags:
-                description: Free-form labels on the judge's binding, at most 20.
+                description: Free-form labels on the evaluator's binding, at most 20.
                 items:
                   maxLength: 64
                   minLength: 1
@@ -182,8 +182,8 @@ spec:
                 type: array
                 x-kubernetes-list-type: set
               trustThresholds:
-                description: 'This judge''s trust status bars: trusted, bad and min_reviews. Empty uses
-                  the account''s defaults.'
+                description: 'This evaluator''s trust status bars: trusted, bad and min_reviews. Empty
+                  uses the account''s defaults.'
                 properties:
                   bad:
                     maximum: 1
@@ -199,7 +199,6 @@ spec:
                 type: object
             required:
             - judge
-            - sampleRate
             type: object
           status:
             properties:
@@ -240,10 +239,10 @@ spec:
                 type: array
               lastAppliedSpec:
                 description: What AgentOps returned for exactly the fields this spec declares, serialized.
-                  Drift is judged against that echo rather than against what was sent, so server-set defaults
-                  and normalization are absorbed once, at write time, instead of reading as a change on
-                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
-                  instead, and is read only by the push that reasserts it.
+                  Drift is evaluated against that echo rather than against what was sent, so server-set
+                  defaults and normalization are absorbed once, at write time, instead of reading as a
+                  change on every resync. A reference AgentOps echoes no counterpart for is recorded as
+                  declared instead, and is read only by the push that reasserts it.
                 type: string
               observedGeneration:
                 description: The metadata.generation this status was computed from.

@@ -1,5 +1,5 @@
 apiVersion: v2
-appVersion: e823545dee88
+appVersion: 8e310e8f174a
 dependencies:
 - condition: keda.enabled
   name: keda
@@ -14,4 +14,4 @@ keywords:
 - agents
 name: koperator
 type: application
-version: 0.1.8392
+version: 0.1.8718

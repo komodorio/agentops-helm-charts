@@ -48,7 +48,7 @@ spec:
               agentId:
                 description: For a scenario suite, the agent under test that every member runs against;
                   for a recording dataset, only the default agent a replay runs against. Unset means a
-                  scenario suite's runs invoke no agent and are not judged.
+                  scenario suite's runs invoke no agent and are not evaluated.
                 type: string
               agentRef:
                 description: 'Name of the agent this suite is scored against, resolved against the account''s
@@ -158,10 +158,10 @@ spec:
                 type: array
               lastAppliedSpec:
                 description: What AgentOps returned for exactly the fields this spec declares, serialized.
-                  Drift is judged against that echo rather than against what was sent, so server-set defaults
-                  and normalization are absorbed once, at write time, instead of reading as a change on
-                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
-                  instead, and is read only by the push that reasserts it.
+                  Drift is evaluated against that echo rather than against what was sent, so server-set
+                  defaults and normalization are absorbed once, at write time, instead of reading as a
+                  change on every resync. A reference AgentOps echoes no counterpart for is recorded as
+                  declared instead, and is read only by the push that reasserts it.
                 type: string
               observedGeneration:
                 description: The metadata.generation this status was computed from.

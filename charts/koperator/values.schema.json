@@ -344,6 +344,28 @@
           },
           "description": "The workloads module, which deploys and scales agents.",
           "additionalProperties": false
+        },
+        "autoscaling": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether the module runs. It needs no grant of its own: AgentOps grants it with the workloads module. Default: true.",
+              "x-forbidoverride": true
+            },
+            "logLevel": {
+              "type": "string",
+              "description": "Minimum level of the module's logs: debug, info, warn or error. AgentOps may change it. Default: info.",
+              "enum": [
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ]
+            }
+          },
+          "description": "The autoscaling module, koperator's native autoscaler, which scales agents from their queue depth. It scales the agents the workloads module deploys, and the Deployments another tool deploys that opt in with the agentops.komodor.io/autoscale label, so it also runs with the workloads module off.",
+          "additionalProperties": false
         }
       },
       "description": "Per-module settings.",

@@ -2,7 +2,8 @@
        exist, so it brings its own, with a lower weight. On an upgrade of koperator it runs as koperator's
        ServiceAccount, whose Roles from the previous release still reach the namespaces this upgrade removes.
        A parent chart's upgrade can be koperator's first install, with no such account yet: then it brings
-       its own, as an install does. */ -}}
+       its own, as an install does. Only the workloads module applies objects, so only it claims namespaces. */ -}}
+{{- if .Values.modules.workloads.enabled }}
 {{- $upgradesKoperator := and .Release.IsUpgrade (lookup "v1" "ServiceAccount" .Release.Namespace (include "koperator.serviceAccountName" .)) -}}
 {{- $jobServiceAccount := ternary (include "koperator.serviceAccountName" .) (include "koperator.claimName" .) (not (empty $upgradesKoperator)) -}}
 {{- $clusterWide := include "koperator.clusterWide" . -}}
@@ -209,3 +210,4 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- end }}

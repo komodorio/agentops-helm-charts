@@ -54,9 +54,9 @@ time. Do not edit it by hand.
 | `controlPlane.url` | — | Required. HTTPS only, unless `controlPlane.allowInClusterHttp`. Rendered as a template, so a parent chart can name its release namespace. |
 | `controlPlane.allowInClusterHttp` | `false` | Allows `http://` to an AgentOps Service in this cluster, named `<service>.<namespace>.svc` or `<service>.<namespace>.svc.cluster.local`, for koperator installed beside AgentOps. The install key then travels unencrypted on the pod network; no proxy is used for that call. |
 | `credential.existingSecret`, `credential.key` | —, `key` | Required. The Secret with the install key, in the release namespace. It is mounted as a file. |
-| `namespaces` | `[]` | Required. The namespaces koperator manages, each of which must exist unless `createNamespaces`, or `["*"]` for every namespace that is not denied. See [Namespace modes](#namespace-modes). |
+| `namespaces` | `[]` | Required with the workloads module. The namespaces koperator manages, each of which must exist unless `createNamespaces`, or `["*"]` for every namespace that is not denied. See [Namespace modes](#namespace-modes). With the workloads module off, the namespaces where the autoscaling module scales Deployments. See [Scaling only](#scaling-only). |
 | `deniedNamespaces` | `[]` | Namespaces koperator never manages, in both modes. `kube-system`, `kube-public`, `kube-node-lease` and the release namespace are always denied. |
-| `createNamespaces` | `false` | Lets koperator create a namespace it may manage and that does not exist. It gives koperator `create` on Namespaces. See [Namespace creation](#namespace-creation). |
+| `createNamespaces` | `false` | Lets koperator create a namespace it may manage and that does not exist. It gives koperator `create` on Namespaces. Only with the workloads module. See [Namespace creation](#namespace-creation). |
 | `clusterClaim.namespace` | `kube-system` | Where a cluster-wide koperator keeps its claim. Every koperator in a cluster must use the same value. |
 | `guardrails.*` | no limits | `maxCpu`, `maxMemory`, `maxReplicas`, `runBehaviours`, `registries`, `allowedFields`. Koperator refuses a spec outside them. See [Deploy limitations and the spec allowlist](#deploy-limitations-and-the-spec-allowlist). |
 | `uninstall.policy` | `keep` | What `helm uninstall` does to the agents: `keep`, `scale_to_zero` or `delete`. See [Uninstall](#uninstall). |
@@ -69,14 +69,14 @@ time. Do not edit it by hand.
 | `agentChart.existingConfigMap`, `agentChart.key` | —, `chart.tgz` | Your own version or fork of the agent-base chart, packaged as a `.tgz`. Koperator renders agents from it instead of its built-in chart. |
 | `registry` | — | A mirror for agent images. |
 | `logLevel` | `info` | Koperator's own log level, outside its modules. AgentOps may change it and each module's `logLevel`, live, and may turn on debug for up to 24 hours. |
-| `modules.{config,workloads}.{enabled,logLevel}` | both on | Which modules run. The config module also needs a grant from AgentOps. |
+| `modules.{config,workloads,autoscaling}.{enabled,logLevel}` | all on | Which modules run. The config module also needs a grant from AgentOps. The chart gives each module that is on only the permissions it uses (see [Permissions](#permissions)). The autoscaling module alone is a [scaling-only install](#scaling-only). |
 | `modules.config.{namespace,rotationKey,resyncInterval,ownershipCheckInterval,listCacheTTL,resyncJitter}` | release namespace, `5m` | The config module's settings. See [The config module](#the-config-module). |
 | `configModule.crds.install` | `true` | With the config module on, install and upgrade the `agentops.komodor.io` CRDs. The chart skips a CRD that another release owns. |
 | `configModule.rotationKey.create` | `true` | With the config module on, a hook Job creates the rotation-key Secret when it does not exist. It never changes the Secret. |
 | `leaderElection.*` | koperator defaults | The lease is in the release namespace by default. It has the release's full name, so two koperators in one namespace do not share it. |
 | `telemetry.enabled`, `telemetry.otlpEndpoint` | `true`, — | Koperator's own metrics and traces, and the OTLP/HTTP collector to send them to. |
 | `forceClaim` | `[]` | Claims to take over from another koperator: namespaces, or `"*"` for the cluster claim. See below. |
-| `autoscaler.mode` | `auto` | What scales the `scale_to_zero` agents. `auto`: the mode AgentOps sends, `keda` when it sends none. An agent koperator scaled waits with koperator's autoscaler until KEDA is usable. `keda`: a KEDA ScaledObject for each agent. `native`: koperator scales each agent from its queue depth, and renders no KEDA object; `scale_to_zero` then needs no KEDA. On the switch, koperator takes each agent from KEDA with no pod restart: it keeps the replica count, then deletes the ScaledObject and TriggerAuthentication it applied, or that the Helm release it adopted installed. It leaves any other ScaledObject alone. Afterwards KEDA is no longer needed: set `keda.enabled=false`, or uninstall your own KEDA. |
+| `autoscaler.mode` | `auto` | What scales the `scale_to_zero` agents. `auto`: the mode AgentOps sends, `keda` when it sends none. An agent koperator scaled waits with koperator's autoscaler until KEDA is usable. `keda`: a KEDA ScaledObject for each agent. `native`: koperator scales each agent from its queue depth, and renders no KEDA object; `scale_to_zero` then needs no KEDA. On the switch, koperator takes each agent from KEDA with no pod restart: it keeps the replica count, then deletes the ScaledObject and TriggerAuthentication it applied, or that the Helm release it adopted installed. It leaves any other ScaledObject alone. Afterwards KEDA is no longer needed: set `keda.enabled=false`, or uninstall your own KEDA. The chart refuses `native` when the workloads module is on and the autoscaling module is off: then nothing scales the `scale_to_zero` agents. |
 | `keda.enabled` | `false` | Deprecated: with `autoscaler.mode: native`, koperator needs no KEDA. Install KEDA with this chart. See below. |
 | `replicaCount` | `2` | Koperator replicas. Two give high availability. Set `1` to halve the footprint. See [High availability](#high-availability). |
 | `topologySpreadConstraints` | `[]` | Replaces the soft spread across nodes that the chart sets when `replicaCount` is more than 1. |
@@ -248,19 +248,70 @@ it. The hook's ServiceAccount gets `create` on Secrets in the module's namespace
 limit `create` to names, and `get` on the rotation key only. The chart deletes it when the hook ends.
 Set `configModule.rotationKey.create=false` when you create the Secret yourself.
 
+## Scaling only
+
+With the workloads module off and the autoscaling module on, koperator deploys nothing. It scales
+only the Deployments in `namespaces` that opt in with two labels:
+
+```bash
+kubectl -n <namespace> label deployment <name> \
+  agentops.komodor.io/autoscale=true agentops.komodor.io/agent-id=<agent id>
+```
+
+Use it when another tool deploys your agents, for example Argo CD, Flux or Helm. Install it:
+
+```bash
+helm upgrade --install koperator-scaling oci://ghcr.io/komodorio/charts/koperator \
+  --namespace agentops-scaling \
+  --set controlPlane.url=https://agentops.komodor.com \
+  --set credential.existingSecret=koperator-credential \
+  --set modules.workloads.enabled=false --set modules.config.enabled=false \
+  --set-json 'namespaces=["team-a"]'
+```
+
+Koperator always scales an opted-in Deployment itself, whatever `autoscaler.mode` is, so a
+scaling-only install needs no KEDA. It has no claim hook, no namespace hook and no uninstall hook. It
+claims no namespace, so it can run beside a workloads install, also a cluster-wide one, in the same
+namespaces.
+One scaler for each agent is a rule in AgentOps, not a claim in the cluster. `helm uninstall` leaves
+each replica count as it is.
+
+Do not turn the workloads module off with `helm upgrade` on a release that has it on. The upgrade does
+not run the claim hook, so the release keeps its namespace claims, and no other koperator can claim
+those namespaces without `forceClaim`. Uninstall the release, then install it again as scaling only.
+
+In each namespace, or in one `ClusterRole` with `namespaces: ["*"]`, the chart allows only:
+
+- `get`, `list`, `watch` and `patch` on Deployments. `patch` writes the `autoscaler-state`
+  annotation. RBAC cannot limit `patch` to one annotation.
+- `get` and `update` on `deployments/scale`.
+- `list` and `watch` on HorizontalPodAutoscalers and KEDA ScaledObjects. Koperator does not scale a
+  Deployment that another scaler targets.
+
+It also gets the leader election Role in the release namespace and the read-only, name-limited
+cluster-wide permissions below. It gets no access to Secrets, ConfigMaps, Services, ServiceAccounts,
+Pods, Events or Leases in the scaled namespaces, and cannot create or delete an object.
+
 ## Permissions
 
 In namespaces mode, in each managed namespace, the chart creates a `Role` and a `RoleBinding`.
-They allow:
+With the workloads module on, they allow:
 
 - Write: Deployments, Services, ConfigMaps, Secrets (including Helm release Secrets, for adoption),
   ServiceAccounts, KEDA ScaledObjects and TriggerAuthentications, Leases.
-- Write: `deployments/scale`. With `autoscaler.mode: native`, koperator sets each agent's replica
-  count through it.
 - Create: Events.
 - Read: ReplicaSets, ResourceQuotas, Pods, Events, and `pods/log`. The status pass uses them to
   report rollout progress, failure reasons and quota headroom. Koperator sends at most 4 KiB of a
   failed container's log, and it removes secrets from the log before it sends it.
+
+With the autoscaling module on, they also allow:
+
+- Write: `get` and `update` on `deployments/scale`. Koperator sets each agent's replica count through it.
+- Read: `list` and `watch` on HorizontalPodAutoscalers. Koperator does not scale a Deployment that
+  another scaler targets.
+
+With the workloads module off, the autoscaling module gets only the rules in
+[Scaling only](#scaling-only).
 
 In cluster-wide mode, the chart creates one `ClusterRole` and `ClusterRoleBinding` instead, with the
 same access in every namespace, except that it does not allow Lease writes, which koperator does not
@@ -273,6 +324,7 @@ In the release namespace, the chart creates a Role for the leader election Lease
 The only cluster-wide permissions are read-only and limited by name: the KEDA CRDs
 `scaledobjects.keda.sh` and `triggerauthentications.keda.sh`, and the `kube-system` namespace.
 
+The claim hook and the uninstall hook run only with the workloads module on.
 The claim hook has its own ServiceAccount and Roles. They allow Leases only, and the chart deletes
 them when the hook ends. In `clusterClaim.namespace`, its Role reaches only the
 `koperator-cluster-claim` Lease (and creates it, for a cluster-wide install). A cluster-wide install's

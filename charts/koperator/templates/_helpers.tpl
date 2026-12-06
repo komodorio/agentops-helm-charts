@@ -180,6 +180,9 @@ which may hold a password, out of the pod spec and the release values. */}}
 {{- if and .Values.modules.workloads.enabled (not .Values.namespaces) -}}
 {{- fail "namespaces: at least one is required when modules.workloads.enabled is true" -}}
 {{- end -}}
+{{- if and .Values.modules.workloads.enabled (not .Values.modules.autoscaling.enabled) (eq ((.Values.autoscaler).mode | default "auto") "native") -}}
+{{- fail "autoscaler.mode native needs modules.autoscaling.enabled: without the autoscaling module nothing scales the scale_to_zero agents. Turn it on, or set autoscaler.mode keda" -}}
+{{- end -}}
 {{- $clusterWide := include "koperator.clusterWide" . -}}
 {{- $denied := include "koperator.deniedNamespaces" . | fromJsonArray -}}
 {{- range .Values.deniedNamespaces -}}
@@ -224,16 +227,19 @@ which may hold a password, out of the pod spec and the release values. */}}
 {{- $holder := include "koperator.holder" . -}}
 {{- $clusterLease := lookup "coordination.k8s.io/v1" "Lease" .Values.clusterClaim.namespace "koperator-cluster-claim" -}}
 {{- $clusterHolder := ($clusterLease.spec | default dict).holderIdentity | default "" -}}
-{{- if and $clusterHolder (ne $clusterHolder $holder) (not (has "*" .Values.forceClaim)) -}}
+{{- if and .Values.modules.workloads.enabled $clusterHolder (ne $clusterHolder $holder) (not (has "*" .Values.forceClaim)) -}}
 {{- fail (printf "the cluster is managed by cluster-wide koperator release %q (Lease %s/koperator-cluster-claim). Uninstall that koperator, or take the cluster claim over: --set 'forceClaim={*}'" $clusterHolder .Values.clusterClaim.namespace) -}}
 {{- end -}}
 {{- range (ternary (list) .Values.namespaces (or (eq (include "koperator.clusterWide" .) "true") .Values.namespacesCreatedByParent)) -}}
-{{- if not (or $.Values.createNamespaces (lookup "v1" "Namespace" "" .)) -}}
+{{- if not (or (and $.Values.modules.workloads.enabled $.Values.createNamespaces) (lookup "v1" "Namespace" "" .)) -}}
+{{- if $.Values.modules.workloads.enabled -}}
 {{- fail (printf "namespace %q does not exist. Create it, then install again, or let koperator create it: --set createNamespaces=true" .) -}}
+{{- end -}}
+{{- fail (printf "namespace %q does not exist. Create it, then install again" .) -}}
 {{- end -}}
 {{- $lease := lookup "coordination.k8s.io/v1" "Lease" . "koperator-claim" -}}
 {{- $current := ($lease.spec | default dict).holderIdentity | default "" -}}
-{{- if and $current (ne $current $holder) (not (has . $.Values.forceClaim)) -}}
+{{- if and $.Values.modules.workloads.enabled $current (ne $current $holder) (not (has . $.Values.forceClaim)) -}}
 {{- fail (printf "namespace %q is already managed by koperator release %q. Uninstall that koperator, or add the namespace to forceClaim to take it over: --set 'forceClaim={%s}'" . $current .) -}}
 {{- end -}}
 {{- end -}}

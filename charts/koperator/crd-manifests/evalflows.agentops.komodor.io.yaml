@@ -67,7 +67,7 @@ spec:
                 items:
                   properties:
                     description:
-                      description: What this criterion measures and how to judge it, in plain language,
+                      description: What this criterion measures and how to evaluate it, in plain language,
                         handed to the grader with the name.
                       maxLength: 500
                       type: string
@@ -141,8 +141,8 @@ spec:
                 type: array
                 x-kubernetes-list-type: set
               trustThresholds:
-                description: 'This judge''s trust status bars: trusted, bad and min_reviews. Empty uses
-                  the account''s defaults.'
+                description: 'This evaluator''s trust status bars: trusted, bad and min_reviews. Empty
+                  uses the account''s defaults.'
                 properties:
                   bad:
                     maximum: 1
@@ -202,10 +202,10 @@ spec:
                 type: array
               lastAppliedSpec:
                 description: What AgentOps returned for exactly the fields this spec declares, serialized.
-                  Drift is judged against that echo rather than against what was sent, so server-set defaults
-                  and normalization are absorbed once, at write time, instead of reading as a change on
-                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
-                  instead, and is read only by the push that reasserts it.
+                  Drift is evaluated against that echo rather than against what was sent, so server-set
+                  defaults and normalization are absorbed once, at write time, instead of reading as a
+                  change on every resync. A reference AgentOps echoes no counterpart for is recorded as
+                  declared instead, and is read only by the push that reasserts it.
                 type: string
               observedGeneration:
                 description: The metadata.generation this status was computed from.

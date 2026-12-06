@@ -157,6 +157,12 @@ modules:
     logLevel: info
     # AgentOps sets this remotely; it applies only with autoscaler.mode auto. Leave it empty.
     autoscalerMode: ""
+  # Koperator's native autoscaler: it scales agents from their queue depth. With the workloads module off,
+  # it scales only the Deployments in `namespaces` that opt in, with only the RBAC it needs (README,
+  # "Scaling only"). It needs no grant of its own: AgentOps grants it with the workloads module.
+  autoscaling:
+    enabled: true
+    logLevel: info
 
 # Chart-only settings of the config module. They apply only when modules.config.enabled is true.
 configModule:

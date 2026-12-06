@@ -1,5 +1,8 @@
 {{- /* Namespaces mode: write access is namespace-scoped only: one Role per managed
-       namespace, with only the verbs koperator needs. */ -}}
+       namespace, with only the verbs the modules that are on need (_rbac.tpl). */ -}}
+{{- $workloads := .Values.modules.workloads.enabled }}
+{{- $autoscaling := .Values.modules.autoscaling.enabled }}
+{{- if or $workloads $autoscaling }}
 {{- if include "koperator.clusterWide" . }}
 {{- /* Cluster-wide mode: the same verbs in every namespace, without Roles, RoleBindings and
        Lease writes, which koperator never needs. RBAC cannot leave out the denied namespaces: koperator
@@ -11,36 +14,8 @@ metadata:
   labels:
     {{- include "koperator.labels" . | nindent 4 }}
 rules:
-  - apiGroups: ["apps"]
-    resources: ["deployments"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # The native autoscaler writes replicas through the scale subresource, under its own field manager.
-  - apiGroups: ["apps"]
-    resources: ["deployments/scale"]
-    verbs: ["get", "update", "patch"]
-  # Secrets include Helm release Secrets, relabelled on adoption. Koperator watches Secrets and
-  # ServiceAccounts it did not create as metadata only.
-  - apiGroups: [""]
-    resources: ["services", "configmaps", "secrets", "serviceaccounts"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["keda.sh"]
-    resources: ["scaledobjects", "triggerauthentications"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["", "events.k8s.io"]
-    resources: ["events"]
-    verbs: ["create", "patch"]
-  - apiGroups: ["apps"]
-    resources: ["replicasets"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["resourcequotas", "pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["events"]
-    verbs: ["list", "watch"]
+  {{- if $workloads }}
+  {{- include "koperator.workloadsRules" . | nindent 2 }}
   # A desired agent in a namespace that does not exist is refused, not applied, unless createNamespaces.
   # `create` cannot be limited to names: koperator itself never creates a denied namespace.
   - apiGroups: [""]
@@ -50,6 +25,10 @@ rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get", "list", "watch"]
+  {{- end }}
+  {{- if $autoscaling }}
+  {{- include "koperator.autoscalingRules" . | nindent 2 }}
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -76,41 +55,15 @@ metadata:
   labels:
     {{- include "koperator.labels" $ | nindent 4 }}
 rules:
-  - apiGroups: ["apps"]
-    resources: ["deployments"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # The native autoscaler writes replicas through the scale subresource, under its own field manager.
-  - apiGroups: ["apps"]
-    resources: ["deployments/scale"]
-    verbs: ["get", "update", "patch"]
-  # Secrets include Helm release Secrets, relabelled on adoption. Koperator watches Secrets and
-  # ServiceAccounts it did not create as metadata only.
-  - apiGroups: [""]
-    resources: ["services", "configmaps", "secrets", "serviceaccounts"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["keda.sh"]
-    resources: ["scaledobjects", "triggerauthentications"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  {{- if $workloads }}
+  {{- include "koperator.workloadsRules" $ | nindent 2 }}
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["", "events.k8s.io"]
-    resources: ["events"]
-    verbs: ["create", "patch"]
-  # The status pass: rollout progress, failure reasons and their log tail, quota headroom.
-  # The log tail is redacted and truncated before it leaves the cluster.
-  - apiGroups: ["apps"]
-    resources: ["replicasets"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["resourcequotas", "pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["events"]
-    verbs: ["list", "watch"]
+  {{- end }}
+  {{- if $autoscaling }}
+  {{- include "koperator.autoscalingRules" $ | nindent 2 }}
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -128,6 +81,7 @@ subjects:
     name: {{ include "koperator.serviceAccountName" $ }}
     namespace: {{ $.Release.Namespace }}
 ---
+{{- end }}
 {{- end }}
 {{- end }}
 apiVersion: rbac.authorization.k8s.io/v1

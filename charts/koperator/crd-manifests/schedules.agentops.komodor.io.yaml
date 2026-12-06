@@ -83,6 +83,8 @@ spec:
                   \ none of which a Kubernetes object name allows. metadata.name is otherwise just this\
                   \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
                   \ nothing: it points the resource at a different name, so the old one is left behind."
+                maxLength: 64
+                minLength: 1
                 type: string
               targetRevisionId:
                 description: The id of a revision of this schedule's agent that each fire delivers to;
@@ -134,10 +136,10 @@ spec:
                 type: array
               lastAppliedSpec:
                 description: What AgentOps returned for exactly the fields this spec declares, serialized.
-                  Drift is judged against that echo rather than against what was sent, so server-set defaults
-                  and normalization are absorbed once, at write time, instead of reading as a change on
-                  every resync. A reference AgentOps echoes no counterpart for is recorded as declared
-                  instead, and is read only by the push that reasserts it.
+                  Drift is evaluated against that echo rather than against what was sent, so server-set
+                  defaults and normalization are absorbed once, at write time, instead of reading as a
+                  change on every resync. A reference AgentOps echoes no counterpart for is recorded as
+                  declared instead, and is read only by the push that reasserts it.
                 type: string
               observedGeneration:
                 description: The metadata.generation this status was computed from.
