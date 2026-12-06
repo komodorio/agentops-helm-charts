@@ -18,8 +18,8 @@ imagePullSecrets: []                 # [{name: my-regcred}] for private registry
 fullnameOverride: ""
 
 replicaCount: 1
-# static replica count. Ignored when autoscaling.keda.enabled is true (KEDA/the HPA
-# it creates owns replica count instead).
+# static replica count. Ignored when autoscaling.keda.enabled or autoscaling.native.enabled
+# is true (KEDA/the HPA it creates, or koperator, owns replica count instead).
 
 # -- Optional KEDA-based autoscaling (https://keda.sh), driven by this agent's own control-plane
 # queue depth. Disabled by default — the chart works identically whether or not KEDA happens to be
@@ -35,6 +35,16 @@ replicaCount: 1
 # rotation retires the old token immediately, and the running pod is down from that moment until the
 # upgrade lands the new one — there is no way to rotate without a gap.
 autoscaling:
+  # -- Let the Komodor operator (koperator) in this cluster scale the agent, with no KEDA. For an agent
+  # that you deploy yourself (Argo CD, Flux, Helm or kubectl), not one koperator deploys. The
+  # Deployment gets the `agentops.komodor.io/autoscale: "true"` label and no `spec.replicas`, so the
+  # deploy tool never resets koperator's count. Turn autoscaling on for the agent in AgentOps too.
+  # Cannot be on with keda.enabled: koperator does not scale a Deployment that a ScaledObject targets.
+  # An upgrade that turns it on removes the `replicas` the release applied before, and Kubernetes
+  # then sets the Deployment to 1 replica one time. Do that upgrade when the agent is idle, or set an
+  # Argo CD ignoreDifferences rule on /spec/replicas first.
+  native:
+    enabled: false
   keda:
     enabled: false
     # Set true to let KEDA scale this agent's Deployment.
@@ -169,6 +179,12 @@ env: []                              # [{name: FOO, value: bar}] or [{name: X, v
 # Agents view can show where each instance runs. Empty → the env var is omitted.
 # Namespace and pod are always injected from the downward API.
 clusterName: ""
+
+# -- Python tools baked into the image under /opt/agentops/agent/tools.
+bakedTools:
+  defaultTimeoutSeconds: 60   # a tool's timeout when its @tool(timeout=...) sets none
+  maxTimeoutSeconds: 900      # the cap; a longer @tool(timeout=...) is lowered to it
+  threads: 8                  # threads shared by every sync tool; a call fails at once when all are busy
 
 # -- Shutdown budget. `terminationGracePeriodSeconds` is derived from these three, never set
 # directly, so it can't be shorter than the drain it has to cover.

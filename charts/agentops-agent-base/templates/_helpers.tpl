@@ -112,3 +112,12 @@ ignored); with it blank, keep the legacy "exactly one, never both" rule. */ -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{- /* Koperator and KEDA cannot both scale the Deployment: koperator reports scaler_conflict and scales nothing. */ -}}
+{{- define "agent-base.nativeScaled" -}}
+{{- $nativeScaled := (.Values.autoscaling.native).enabled -}}
+{{- if and $nativeScaled .Values.autoscaling.keda.enabled -}}
+{{- fail "autoscaling.native.enabled and autoscaling.keda.enabled cannot both be true: koperator does not scale a Deployment that a KEDA ScaledObject targets. Turn one off." -}}
+{{- end -}}
+{{- if $nativeScaled }}true{{ end -}}
+{{- end -}}

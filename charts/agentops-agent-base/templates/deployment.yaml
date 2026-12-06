@@ -1,6 +1,7 @@
 {{- $caConfigMap := (.Values.caBundle).existingConfigMap }}
 {{- /* A complete bundle replaces the image's trust store as is: no init container, so no shell in the image. */}}
 {{- $caComplete := and $caConfigMap (.Values.caBundle).complete }}
+{{- $nativeScaled := include "agent-base.nativeScaled" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,8 +9,13 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "agent-base.commonLabels" . | nindent 4 }}
+    {{- /* On the Deployment only: koperator reads the opt-in from the Deployment's own labels. */}}
+    {{- if $nativeScaled }}
+    agentops.komodor.io/autoscale: "true"
+    {{- end }}
 spec:
-  {{- if not .Values.autoscaling.keda.enabled }}
+  {{- /* Omitted, not set, when something else scales: a rendered count would reset each scale. */}}
+  {{- if not (or .Values.autoscaling.keda.enabled $nativeScaled) }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
   {{- /* Never surge: the replacement must not need a pod the namespace quota cannot spare, at any
@@ -167,6 +173,12 @@ spec:
             - name: AGENTOPS_CLUSTER_NAME
               value: {{ . | quote }}
             {{- end }}
+            - name: AGENTOPS_BAKED_TOOL_TIMEOUT_SECONDS
+              value: {{ (.Values.bakedTools).defaultTimeoutSeconds | default 60 | quote }}
+            - name: AGENTOPS_BAKED_TOOL_MAX_TIMEOUT_SECONDS
+              value: {{ (.Values.bakedTools).maxTimeoutSeconds | default 900 | quote }}
+            - name: AGENTOPS_BAKED_TOOL_THREADS
+              value: {{ (.Values.bakedTools).threads | default 8 | quote }}
             - name: HOME
               value: /home/agentops
             {{- if $caConfigMap }}
