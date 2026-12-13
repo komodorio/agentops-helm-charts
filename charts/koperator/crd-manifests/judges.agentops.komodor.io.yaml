@@ -171,6 +171,19 @@ spec:
                 maximum: 1.0
                 minimum: 0.0
                 type: number
+              scaling:
+                description: The evaluator's replicas. Defaults to autoscaling from 1 to 5.
+                properties:
+                  maxReplicas:
+                    description: Most replicas the evaluator scales to while grades queue. Experiment
+                      and measure copies inherit it.
+                    minimum: 1
+                    type: integer
+                  minReplicas:
+                    description: Replicas kept warm. 0 scales to zero while no grade is queued.
+                    minimum: 0
+                    type: integer
+                type: object
               tags:
                 description: Free-form labels on the evaluator's binding, at most 20.
                 items:

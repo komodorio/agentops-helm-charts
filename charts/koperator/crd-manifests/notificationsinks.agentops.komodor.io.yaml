@@ -133,6 +133,12 @@ spec:
                   - eventType
                   type: object
                 type: array
+              summarizeRun:
+                description: When true, a run event posts a short excerpt of the run's output and a link
+                  to the full run instead of the whole output; it takes precedence over include_output.
+                  Valid for slack and msteams sinks only, and accepted only while the account has the
+                  notification_sink_run_summary flag. Defaults to false.
+                type: boolean
             type: object
           status:
             properties:

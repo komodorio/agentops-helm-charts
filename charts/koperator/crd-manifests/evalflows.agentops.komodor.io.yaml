@@ -69,7 +69,7 @@ spec:
                     description:
                       description: What this criterion measures and how to evaluate it, in plain language,
                         handed to the grader with the name.
-                      maxLength: 500
+                      maxLength: 1500
                       type: string
                     name:
                       description: The criterion's name, which its score is reported under. Surrounding

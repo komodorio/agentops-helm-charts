@@ -27,7 +27,9 @@ Let agents use a Secret or a ServiceAccount you created:
 
 Let koperator scale a Deployment it did not deploy, by the agent's id in AgentOps:
 
-  kubectl -n <namespace> label deployment <name> agentops.komodor.io/autoscale=true agentops.komodor.io/agent-id=<agent id>
+  kubectl -n <namespace> label deployment <name> agentops.komodor.com/autoscale=true agentops.komodor.com/agent-id=<agent id>
+
+The prefixes agentops.komodor.io/ and kaop.komodor.com/ work too. An agent-id label alone does not opt in.
 {{- end }}
 {{- if .Values.modules.config.enabled }}
 {{- $configNamespace := include "koperator.configNamespace" . }}

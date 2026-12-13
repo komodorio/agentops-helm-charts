@@ -364,7 +364,7 @@
               ]
             }
           },
-          "description": "The autoscaling module, koperator's native autoscaler, which scales agents from their queue depth. It scales the agents the workloads module deploys, and the Deployments another tool deploys that opt in with the agentops.komodor.io/autoscale label, so it also runs with the workloads module off.",
+          "description": "The autoscaling module, koperator's native autoscaler, which scales agents from their queue depth. It scales the agents the workloads module deploys, and the Deployments another tool deploys that opt in with the agentops.komodor.com/autoscale label (agentops.komodor.io/ and kaop.komodor.com/ are accepted aliases of the prefix), so it also runs with the workloads module off.",
           "additionalProperties": false
         }
       },

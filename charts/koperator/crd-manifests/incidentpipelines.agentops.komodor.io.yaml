@@ -139,7 +139,9 @@ spec:
                   Off by default: the workflow asks before it suggests a pull request. On, the orchestrator
                   sends the fix straight to the GitHub agent. Whether the pull request then opens at once
                   or waits for a person to approve the change is decided by that agent''s own action policy
-                  (allow or ask on mcp__github_pr__open_pull_request).'
+                  (allow or ask on mcp__github_pr__open_pull_request). An RBAC change or a secret manifest
+                  always waits for a person, even under allow, and opens as a labelled draft; secret values,
+                  ResourceQuotas and LimitRanges are never written.'
                 type: boolean
               deletionPolicy:
                 description: 'What happens to the AgentOps resource when this object is deleted. ''delete''

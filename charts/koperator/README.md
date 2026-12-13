@@ -255,8 +255,12 @@ only the Deployments in `namespaces` that opt in with two labels:
 
 ```bash
 kubectl -n <namespace> label deployment <name> \
-  agentops.komodor.io/autoscale=true agentops.komodor.io/agent-id=<agent id>
+  agentops.komodor.com/autoscale=true agentops.komodor.com/agent-id=<agent id>
 ```
+
+Koperator also reads the two labels with the prefixes `agentops.komodor.io/` and `kaop.komodor.com/`.
+Only `autoscale=true` opts a Deployment in: an `agent-id` label alone does not. If two prefixes give
+different values, koperator does not scale the Deployment, and it records a Warning Event on it.
 
 Use it when another tool deploys your agents, for example Argo CD, Flux or Helm. Install it:
 
@@ -287,10 +291,12 @@ In each namespace, or in one `ClusterRole` with `namespaces: ["*"]`, the chart a
 - `get` and `update` on `deployments/scale`.
 - `list` and `watch` on HorizontalPodAutoscalers and KEDA ScaledObjects. Koperator does not scale a
   Deployment that another scaler targets.
+- `create` and `patch` on Events. Koperator records an Event on a Deployment whose opt-in labels
+  conflict.
 
 It also gets the leader election Role in the release namespace and the read-only, name-limited
 cluster-wide permissions below. It gets no access to Secrets, ConfigMaps, Services, ServiceAccounts,
-Pods, Events or Leases in the scaled namespaces, and cannot create or delete an object.
+Pods or Leases in the scaled namespaces, and cannot create or delete an object other than an Event.
 
 ## Permissions
 

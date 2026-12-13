@@ -42,6 +42,10 @@
 - apiGroups: ["keda.sh"]
   resources: ["scaledobjects"]
   verbs: ["list", "watch"]
+# An Event on an opted-in Deployment whose opt-in labels conflict, so koperator does not scale it.
+- apiGroups: ["", "events.k8s.io"]
+  resources: ["events"]
+  verbs: ["create", "patch"]
 {{- end }}
 # Replicas are written through the scale subresource, under the autoscaler's own field manager.
 - apiGroups: ["apps"]
