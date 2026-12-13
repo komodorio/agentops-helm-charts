@@ -37,8 +37,8 @@ replicaCount: 1
 autoscaling:
   # -- Let the Komodor operator (koperator) in this cluster scale the agent, with no KEDA. For an agent
   # that you deploy yourself (Argo CD, Flux, Helm or kubectl), not one koperator deploys. The
-  # Deployment gets the `agentops.komodor.io/autoscale: "true"` label and no `spec.replicas`, so the
-  # deploy tool never resets koperator's count. Turn autoscaling on for the agent in AgentOps too.
+  # Deployment gets the `agentops.komodor.com/autoscale: "true"` and `agentops.komodor.com/agent-id`
+  # labels and no `spec.replicas`, so the deploy tool never resets koperator's count. Turn autoscaling on for the agent in AgentOps too.
   # Cannot be on with keda.enabled: koperator does not scale a Deployment that a ScaledObject targets.
   # An upgrade that turns it on removes the `replicas` the release applied before, and Kubernetes
   # then sets the Deployment to 1 replica one time. Do that upgrade when the agent is idle, or set an
@@ -88,6 +88,7 @@ agent:
   description: ""                    # agent-card description; blank omits it
   sourceCommit: ""                   # deploy commit sha → AGENTOPS_SOURCE_COMMIT (generation history); blank omits it
   versionName: ""                    # operator version label → AGENTOPS_VERSION (sdk_version); blank omits it
+  revisionId: ""                     # AgentOps revision this release runs → AGENTOPS_REVISION_ID (wins over env); blank omits it
   model: claude-sonnet-4-6           # Claude model id
   modelFromImage: false              # true mounts no model, so the image's agent-spec.yaml picks it (imported agents)
   capabilities: {}                   # advertised on the agent card. Chat is opt-in: {chat: true} enables

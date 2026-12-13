@@ -9,9 +9,11 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "agent-base.commonLabels" . | nindent 4 }}
-    {{- /* On the Deployment only: koperator reads the opt-in from the Deployment's own labels. */}}
+    {{- /* On the Deployment only: koperator reads the opt-in from the Deployment's own labels, under
+           its canonical prefix. The agentops.komodor.io/agent-id common label has the same value. */}}
     {{- if $nativeScaled }}
-    agentops.komodor.io/autoscale: "true"
+    agentops.komodor.com/autoscale: "true"
+    agentops.komodor.com/agent-id: {{ .Values.agent.agentId | quote }}
     {{- end }}
 spec:
   {{- /* Omitted, not set, when something else scales: a rendered count would reset each scale. */}}
@@ -189,8 +191,20 @@ spec:
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/ssl/certs/ca-certificates.crt
             {{- end }}
-            {{- with .Values.env }}
-            {{- toYaml . | nindent 12 }}
+            {{- $revisionId := .Values.agent.revisionId }}
+            {{- range .Values.env }}
+            {{- $stalePin := false }}
+            {{- if and $revisionId (kindIs "map" .) }}
+            {{- $stalePin = eq (toString .name) "AGENTOPS_REVISION_ID" }}
+            {{- end }}
+            {{- if not $stalePin }}
+            {{- list . | toYaml | nindent 12 }}
+            {{- end }}
+            {{- end }}
+            {{- with $revisionId }}
+            # A promote sets the pin here, not in env: a list in its values would replace the release's env.
+            - name: AGENTOPS_REVISION_ID
+              value: {{ . | quote }}
             {{- end }}
           volumeMounts:
             - name: agent-config
