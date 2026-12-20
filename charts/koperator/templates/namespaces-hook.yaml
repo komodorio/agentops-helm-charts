@@ -66,6 +66,7 @@ spec:
         app.kubernetes.io/component: koperator-namespaces
     spec:
       serviceAccountName: {{ include "koperator.namespacesName" . }}
+      enableServiceLinks: false
       restartPolicy: Never
       {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
       imagePullSecrets:

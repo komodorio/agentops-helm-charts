@@ -2,7 +2,8 @@
        namespace, with only the verbs the modules that are on need (_rbac.tpl). */ -}}
 {{- $workloads := .Values.modules.workloads.enabled }}
 {{- $autoscaling := .Values.modules.autoscaling.enabled }}
-{{- if or $workloads $autoscaling }}
+{{- $harbor := (.Values.modules.harbor).enabled }}
+{{- if or $workloads $autoscaling $harbor }}
 {{- if include "koperator.clusterWide" . }}
 {{- /* Cluster-wide mode: the same verbs in every namespace, without Roles, RoleBindings and
        Lease writes, which koperator never needs. RBAC cannot leave out the denied namespaces: koperator
@@ -63,6 +64,9 @@ rules:
   {{- end }}
   {{- if $autoscaling }}
   {{- include "koperator.autoscalingRules" $ | nindent 2 }}
+  {{- end }}
+  {{- if $harbor }}
+  {{- include "koperator.harborRules" $ | nindent 2 }}
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

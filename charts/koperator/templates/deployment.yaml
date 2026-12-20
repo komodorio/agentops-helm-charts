@@ -31,6 +31,9 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "koperator.serviceAccountName" . }}
+      # Service links put KAOP_<SERVICE>_* variables in the pod (a Service named kaop-chat), and koperator
+      # reads every KAOP_ variable as config and refuses unknown keys.
+      enableServiceLinks: false
       {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}

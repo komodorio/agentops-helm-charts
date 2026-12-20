@@ -1,0 +1,49 @@
+{{- /* The harbor module's adapter (D-8): a fixed ServiceAccount in each managed namespace that may run one pod per
+       trial, exec into it and read its log. Koperator creates the Job that uses it, but never this Role. */ -}}
+{{- if (.Values.modules.harbor).enabled }}
+{{- range .Values.namespaces }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kaop-harbor-adapter
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kaop-harbor-adapter
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    # An exec over a websocket is a GET, authorized as `get`; Kubernetes 1.35 also checks `create`.
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kaop-harbor-adapter
+  namespace: {{ . }}
+  labels:
+    {{- include "koperator.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kaop-harbor-adapter
+subjects:
+  - kind: ServiceAccount
+    name: kaop-harbor-adapter
+    namespace: {{ . }}
+---
+{{- end }}
+{{- end }}

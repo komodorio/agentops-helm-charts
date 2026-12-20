@@ -169,6 +169,7 @@ spec:
         app.kubernetes.io/component: koperator-claim
     spec:
       serviceAccountName: {{ $jobServiceAccount }}
+      enableServiceLinks: false
       restartPolicy: Never
       {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
       imagePullSecrets:

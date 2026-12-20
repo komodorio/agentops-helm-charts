@@ -1,0 +1,7 @@
+apiVersion: v2
+description: The shadow egress proxy, the network policies, the admission policy and
+  the network probe, as named templates. The koperator chart and the agentops-shadow
+  chart each render them from their own values.
+name: agentops-shadow-lib
+type: library
+version: 0.1.0

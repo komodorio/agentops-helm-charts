@@ -1,10 +1,13 @@
 apiVersion: v2
-appVersion: 159acf08e607
+appVersion: 8f8d371c46ed
 dependencies:
 - condition: keda.enabled
   name: keda
   repository: https://kedacore.github.io/charts
   version: 2.20.2
+- name: agentops-shadow-lib
+  repository: file://../agentops-shadow-lib
+  version: 0.1.0
 description: AgentOps koperator — deploys and scales AgentOps agents in the namespaces
   you choose, and only dials out to the AgentOps control plane.
 home: https://komodor.com
@@ -14,4 +17,4 @@ keywords:
 - agents
 name: koperator
 type: application
-version: 0.1.9103
+version: 0.1.9596

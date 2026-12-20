@@ -75,6 +75,8 @@ spec:
                 enum:
                 - scenario
                 - recording
+                - ab_pairs
+                - harbor
                 type: string
               name:
                 description: "The resource's name in AgentOps, unique within the account this namespace\

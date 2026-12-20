@@ -135,6 +135,8 @@ which may hold a password, out of the pod spec and the release values. */}}
 {{- $_ := set $guardrails $key $value -}}
 {{- end -}}
 {{- end -}}
+{{- $modules := deepCopy .Values.modules -}}
+{{- $_ := set $modules "harbor" (include "koperator.harbor" . | fromYaml) -}}
 {{- $config := dict
   "controlPlane" (dict "url" (tpl .Values.controlPlane.url .) "allowInClusterHttp" .Values.controlPlane.allowInClusterHttp)
   "credential" (dict "path" (include "koperator.credentialPath" .) "secretName" .Values.credential.existingSecret "secretNamespace" .Release.Namespace)
@@ -143,10 +145,12 @@ which may hold a password, out of the pod spec and the release values. */}}
   "uninstall" .Values.uninstall
   "discovery" .Values.discovery
   "logLevel" .Values.logLevel
-  "modules" .Values.modules
+  "modules" $modules
   "autoscaler" (dict "mode" ((.Values.autoscaler).mode | default "auto"))
 -}}
 {{- if $guardrails -}}{{- $_ := set $config "guardrails" $guardrails -}}{{- end -}}
+{{- if and .Values.shadow.enabled .Values.shadow.proxy.preloadImage -}}{{- $_ := set $config "shadowProxyImage" .Values.shadow.proxy.preloadImage -}}{{- end -}}
+{{- if .Values.shadow.enabled -}}{{- $shadowNs := .Values.shadow.namespaces | default .Values.namespaces -}}{{- if not (has "*" $shadowNs) -}}{{- $_ := set $config "shadowNamespaces" $shadowNs -}}{{- end -}}{{- end -}}
 {{- with .Values.deniedNamespaces -}}{{- $_ := set $config "deniedNamespaces" . -}}{{- end -}}
 {{- with .Values.proxy -}}{{- $_ := set $config "proxy" . -}}{{- end -}}
 {{- if .Values.caBundle.existingConfigMap -}}{{- $_ := set $config "caBundle" (include "koperator.caBundlePath" .) -}}{{- end -}}
@@ -163,13 +167,26 @@ which may hold a password, out of the pod spec and the release values. */}}
 {{- toYaml $config -}}
 {{- end -}}
 
+{{- /* modules.harbor; when on, its adapter image defaults follow image.registry, so a mirror serves both images. */ -}}
+{{- define "koperator.harbor" -}}
+{{- $harbor := deepCopy (.Values.modules.harbor | default dict) -}}
+{{- $repository := printf "%s/kaop-harbor-adapter" .Values.image.registry -}}
+{{- if $harbor.enabled -}}
+{{- if not $harbor.adapterImage -}}{{- $_ := set $harbor "adapterImage" (printf "%s:latest" $repository) -}}{{- end -}}
+{{- if not $harbor.adapterImages -}}{{- $_ := set $harbor "adapterImages" (list $repository) -}}{{- end -}}
+{{- end -}}
+{{- toYaml $harbor -}}
+{{- end -}}
+
+{{- /* An image reference without its digest and tag, as koperator's config.ImageRepository. */ -}}
+{{- define "koperator.imageRepository" -}}
+{{- regexReplaceAll ":[^:/]*$" (regexReplaceAll "@.*$" . "") "" -}}
+{{- end -}}
+
 {{- /* What the schema cannot say. Each failure here would otherwise surface as a pod that does not start. */ -}}
 {{- define "koperator.validate" -}}
-{{- $url := tpl (required "controlPlane.url is required, for example https://agentops.komodor.com" .Values.controlPlane.url) . -}}
-{{- $inCluster := and .Values.controlPlane.allowInClusterHttp (regexMatch "^http://[a-z0-9]([-a-z0-9]*[a-z0-9])?\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?\\.svc(\\.cluster\\.local)?(:[0-9]+)?(/.*)?$" $url) -}}
-{{- if not (or (hasPrefix "https://" $url) $inCluster (regexMatch "^http://(localhost|127\\.[0-9.]+|\\[::1\\])(:[0-9]+)?(/.*)?$" $url)) -}}
-{{- fail (printf "controlPlane.url %q must be https:// (http:// only to a loopback host, or to <service>.<namespace>.svc with controlPlane.allowInClusterHttp): the install key is sent on it" $url) -}}
-{{- end -}}
+{{- $url := tpl (required "controlPlane.url is required, for example https://kaop.komodor.com" .Values.controlPlane.url) . -}}
+{{- include "agentops-shadow.requireSafeControlPlaneUrl" . -}}
 {{- if and .Values.agentEgress.caBundle (not .Values.caBundle.existingConfigMap) -}}
 {{- fail "agentEgress.caBundle needs caBundle.existingConfigMap: koperator gives agents the CAs it trusts" -}}
 {{- end -}}
@@ -184,6 +201,20 @@ which may hold a password, out of the pod spec and the release values. */}}
 {{- fail "autoscaler.mode native needs modules.autoscaling.enabled: without the autoscaling module nothing scales the scale_to_zero agents. Turn it on, or set autoscaler.mode keda" -}}
 {{- end -}}
 {{- $clusterWide := include "koperator.clusterWide" . -}}
+{{- if (.Values.modules.harbor).enabled -}}
+{{- if or $clusterWide (not .Values.namespaces) -}}
+{{- fail "modules.harbor.enabled needs namespaces listed: the chart creates the adapter's ServiceAccount and Role in each, and cannot in cluster-wide mode" -}}
+{{- end -}}
+{{- $harbor := include "koperator.harbor" . | fromYaml -}}
+{{- range $harbor.adapterImages -}}
+{{- if ne . (include "koperator.imageRepository" .) -}}
+{{- fail (printf "modules.harbor.adapterImages: %q must be a repository, without a tag or digest" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has (include "koperator.imageRepository" $harbor.adapterImage) $harbor.adapterImages) -}}
+{{- fail (printf "modules.harbor.adapterImage %q is not from a repository in modules.harbor.adapterImages" $harbor.adapterImage) -}}
+{{- end -}}
+{{- end -}}
 {{- $denied := include "koperator.deniedNamespaces" . | fromJsonArray -}}
 {{- range .Values.deniedNamespaces -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .) -}}

@@ -67,6 +67,7 @@ spec:
                 - k8s_cost
                 - devops_dbs
                 - devops_git
+                - sdlc_bug_loop
                 type: string
               settingsJson:
                 description: The module's configuration, a JSON object whose shape the module itself defines;

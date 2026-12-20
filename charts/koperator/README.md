@@ -25,7 +25,7 @@ namespaces.
    ```bash
    helm upgrade --install koperator oci://ghcr.io/komodorio/charts/koperator \
      --namespace agentops \
-     --set controlPlane.url=https://agentops.komodor.com \
+     --set controlPlane.url=https://kaop.komodor.com \
      --set credential.existingSecret=koperator-credential \
      --set 'namespaces={team-a,team-b}'
    ```
@@ -70,6 +70,7 @@ time. Do not edit it by hand.
 | `registry` | — | A mirror for agent images. |
 | `logLevel` | `info` | Koperator's own log level, outside its modules. AgentOps may change it and each module's `logLevel`, live, and may turn on debug for up to 24 hours. |
 | `modules.{config,workloads,autoscaling}.{enabled,logLevel}` | all on | Which modules run. The config module also needs a grant from AgentOps. The chart gives each module that is on only the permissions it uses (see [Permissions](#permissions)). The autoscaling module alone is a [scaling-only install](#scaling-only). |
+| `modules.harbor.{enabled,logLevel}`, `modules.harbor.adapterImage`, `modules.harbor.adapterImages` | off; `<image.registry>/kaop-harbor-adapter:latest`; `[<image.registry>/kaop-harbor-adapter]` | The harbor module runs the Harbor benchmark passes handed over to this cluster, one adapter Job for each pass. It also needs a grant from AgentOps. `adapterImage` is the adapter image of a pass whose pass target names none. A pass whose adapter image comes from a repository that `adapterImages` does not list ends `abandoned`. See [Permissions](#permissions). |
 | `modules.config.{namespace,rotationKey,resyncInterval,ownershipCheckInterval,listCacheTTL,resyncJitter}` | release namespace, `5m` | The config module's settings. See [The config module](#the-config-module). |
 | `configModule.crds.install` | `true` | With the config module on, install and upgrade the `agentops.komodor.io` CRDs. The chart skips a CRD that another release owns. |
 | `configModule.rotationKey.create` | `true` | With the config module on, a hook Job creates the rotation-key Secret when it does not exist. It never changes the Secret. |
@@ -97,7 +98,7 @@ chart still accepts `installId` from an older install command, and ignores it.
 ```bash
 helm upgrade --install koperator oci://ghcr.io/komodorio/charts/koperator \
   --namespace agentops \
-  --set controlPlane.url=https://agentops.komodor.com \
+  --set controlPlane.url=https://kaop.komodor.com \
   --set credential.existingSecret=koperator-credential \
   --set-json 'namespaces=["*"]' \
   --set-json 'deniedNamespaces=["payments","monitoring"]'
@@ -132,7 +133,7 @@ With `createNamespaces=true`:
 - Koperator never creates a denied namespace, in either mode.
 - Koperator never deletes a namespace, also one that it created. `helm uninstall` keeps it.
 - A namespace that koperator creates has the annotation
-  `agentops.komodor.io/created-by-koperator: <release namespace>/<release name>`.
+  `kaop.komodor.com/created-by-koperator: <release namespace>/<release name>`.
 - Kubernetes RBAC cannot limit `create` to names. In namespaces mode, the hook's ServiceAccount gets
   `create` on Namespaces, and the chart deletes it when the hook ends. In cluster-wide mode, koperator's
   ClusterRole gets `create` on Namespaces. Only koperator's code limits which namespaces it creates.
@@ -155,7 +156,7 @@ Before it installs or upgrades anything, the chart claims each managed namespace
   in namespaces mode.
 - If a koperator was deleted without `helm uninstall`, its claims stay. Take a namespace over with
   `--set 'forceClaim={team-b}'`. The Lease then records the previous holder in the annotation
-  `agentops.komodor.io/previous-holder`.
+  `kaop.komodor.com/previous-holder`.
 - When an upgrade removes a namespace from `namespaces`, the chart releases its claim.
 - `helm uninstall` releases the claims after it applies the uninstall policy (see
   [Uninstall](#uninstall)).
@@ -243,7 +244,7 @@ once. So the chart does not render the Secret `modules.config.rotationKey.name`.
 pre-upgrade hook Job (`koperator ensure-rotation-key`) creates it with a random key when it does not
 exist, and never changes it. This works the same under [GitOps](#gitops-argo-cd-flux-helm-template),
 and two releases in one namespace share the key. The Secret has the annotation
-`agentops.komodor.io/created-by-koperator: <release namespace>/<release name>`. `helm uninstall` keeps
+`kaop.komodor.com/created-by-koperator: <release namespace>/<release name>`. `helm uninstall` keeps
 it. The hook's ServiceAccount gets `create` on Secrets in the module's namespace, because RBAC cannot
 limit `create` to names, and `get` on the rotation key only. The chart deletes it when the hook ends.
 Set `configModule.rotationKey.create=false` when you create the Secret yourself.
@@ -255,10 +256,10 @@ only the Deployments in `namespaces` that opt in with two labels:
 
 ```bash
 kubectl -n <namespace> label deployment <name> \
-  agentops.komodor.com/autoscale=true agentops.komodor.com/agent-id=<agent id>
+  kaop.komodor.com/autoscale=true kaop.komodor.com/agent-id=<agent id>
 ```
 
-Koperator also reads the two labels with the prefixes `agentops.komodor.io/` and `kaop.komodor.com/`.
+Koperator also reads the two labels with the prefixes `agentops.komodor.io/` and `agentops.komodor.com/`.
 Only `autoscale=true` opts a Deployment in: an `agent-id` label alone does not. If two prefixes give
 different values, koperator does not scale the Deployment, and it records a Warning Event on it.
 
@@ -267,7 +268,7 @@ Use it when another tool deploys your agents, for example Argo CD, Flux or Helm.
 ```bash
 helm upgrade --install koperator-scaling oci://ghcr.io/komodorio/charts/koperator \
   --namespace agentops-scaling \
-  --set controlPlane.url=https://agentops.komodor.com \
+  --set controlPlane.url=https://kaop.komodor.com \
   --set credential.existingSecret=koperator-credential \
   --set modules.workloads.enabled=false --set modules.config.enabled=false \
   --set-json 'namespaces=["team-a"]'
@@ -318,6 +319,21 @@ With the autoscaling module on, they also allow:
 
 With the workloads module off, the autoscaling module gets only the rules in
 [Scaling only](#scaling-only).
+
+With the harbor module on, they also allow:
+
+- Write: `get`, `list`, `watch`, `create`, `patch` and `delete` on Jobs. Koperator creates one adapter
+  Job for each Harbor pass, suspended, writes the pass's worker token into a Secret that the Job owns,
+  then starts the Job with `patch`. It deletes the Job when the pass ends.
+- With the workloads module off: Secrets (the token Secret), and `get` and `list` on Pods and `list` on
+  Events, to report why an adapter Job cannot start.
+
+The harbor module also gets, in each managed namespace, the ServiceAccount `kaop-harbor-adapter`, with a
+Role that allows `create`, `get`, `list`, `watch` and `delete` on Pods, `create` and `get` on `pods/exec`
+(an exec over a websocket needs both), and `get` on `pods/log`. The adapter Job runs as it, and starts one pod for each trial. Koperator itself gets no
+right to exec into a pod or to create a Role. The adapter can reach every pod in its namespace, so bind
+an agent's pass target to a namespace that is used for benchmarks only. The harbor module needs
+`namespaces` listed: the chart refuses it in cluster-wide mode.
 
 In cluster-wide mode, the chart creates one `ClusterRole` and `ClusterRoleBinding` instead, with the
 same access in every namespace, except that it does not allow Lease writes, which koperator does not
@@ -378,6 +394,7 @@ values it renders, and refuses a spec with any other field.
 |---|---|
 | `image`, `imagePullSecrets`, `replicaCount`, `autoscaling`, `resources`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `env`, `serviceAccount.name` | Allowed. |
 | `agent.*` except `agent.agentId`, `llm.disabled`, `llm.mode`, `llm.credentialRef`, `clusterName`, `preStopDrainSeconds`, `runDrainSeconds`, `shutdownExitMarginSeconds` | Allowed (agent config and skills). |
+| `shadow.{enabled,deployKind,unguardedEgressAccepted,declaredReadOnly}` (`declaredReadOnly` is the name before the rename; either one turns the proxy off) | Allowed. AgentOps sets them on a shadow revision; the rest of `shadow.*` (proxy, secrets) is koperator's and is refused in a spec. |
 | `controlplane.workerToken.{existingSecret,key}`, `llm.anthropicApiKey.{existingSecret,key}` | Allowed. The Secret must be usable (see below). When AgentOps delivers the worker token, koperator replaces `controlplane.workerToken` (see [The worker token](#the-worker-token)). |
 | `agent.agentId`, `controlplane.url`, `fullnameOverride`, `serviceAccount.create` | Koperator sets them. A spec can only repeat the value koperator sets. |
 | `autoscaling.keda.enabled`, `autoscaling.keda.minReplicaCount`, and `replicaCount` when the agent is stopped | Koperator sets them from the run behaviour and the lifecycle state. They replace the values in the spec. See [How koperator applies an agent](#how-koperator-applies-an-agent). |
@@ -386,7 +403,7 @@ values it renders, and refuses a spec with any other field.
 Some values inside allowed fields are refused too:
 
 - Pod annotations with the prefix `iam.amazonaws.com/` (kube2iam and kiam), the AppArmor or seccomp
-  prefixes, `agentops.komodor.io/` or `checksum/`.
+  prefixes, `kaop.komodor.com/`, `agentops.komodor.io/` or `checksum/`.
 - An `env` variable that the chart sets already, for example `AGENTOPS_URL`.
 
 Koperator also checks the objects that the chart renders. It refuses a kind other than a
@@ -410,18 +427,23 @@ Koperator applies the objects in this order: the objects other than the Deployme
 the objects that the new render does not have, then the Deployment. The Deployment holds the applied
 generation, so if one step fails, the generation does not change and koperator tries again.
 
-Each object that koperator applies has the label `agentops.komodor.io/agent-id` and these
+Each object that koperator applies has the label `kaop.komodor.com/agent-id` and these
 annotations:
 
 | Annotation | Value |
 |---|---|
-| `agentops.komodor.io/generation` | The applied generation. |
-| `agentops.komodor.io/change-id` | The AgentOps change that made the generation. |
-| `agentops.komodor.io/changed-at` | The time of the apply, in UTC. |
-| `agentops.komodor.io/changed-by` | The user or API key that requested the change. Not set when AgentOps does not send it. |
+| `kaop.komodor.com/generation` | The applied generation. |
+| `kaop.komodor.com/change-id` | The AgentOps change that made the generation. |
+| `kaop.komodor.com/changed-at` | The time of the apply, in UTC. |
+| `kaop.komodor.com/changed-by` | The user or API key that requested the change. Not set when AgentOps does not send it. |
+
+Koperator writes each of its labels and annotations under `kaop.komodor.com/` and also under the
+prefix that earlier versions used, `agentops.komodor.io/` for most. It reads either one. An object
+that an earlier koperator applied has only the earlier prefix, so the `kubectl` selectors on this
+page use `agentops.komodor.io/`: they find the objects of every version.
 
 An Agent Revision runs as its own agent, beside its primary agent. Its objects also have the label
-`agentops.komodor.io/revision-of`, with the id of the primary agent. To list the revisions of an
+`kaop.komodor.com/revision-of`, with the id of the primary agent. To list the revisions of an
 agent, run `kubectl -n <namespace> get deployments -l agentops.komodor.io/revision-of=<agent id>`.
 
 Koperator changes and deletes only the objects that have the generation annotation and the label of
@@ -479,7 +501,7 @@ To resolve a `drift_conflict`:
 
 A Stop is a new generation, so a Stop works during a conflict.
 
-Koperator keeps the drift of the applied generation in the annotation `agentops.komodor.io/drift` on
+Koperator keeps the drift of the applied generation in the annotation `kaop.komodor.com/drift` on
 the agent's Deployment. A restart of koperator does not reset the count or end a conflict.
 
 ## The worker token
@@ -490,7 +512,7 @@ AgentOps and writes it to a Secret that it owns, `<agent id>-agentops-bootstrap`
 Secret, koperator uses its own Secret instead.
 
 - **One fetch for each version.** AgentOps sends a `secrets_version` with each agent. Koperator
-  writes the version in the annotation `agentops.komodor.io/secrets-version` on the Secret. It gets
+  writes the version in the annotation `kaop.komodor.com/secrets-version` on the Secret. It gets
   the token only when the version is not the one on the Secret. A restart does not get the token
   again. AgentOps shows an alert when the same version is fetched twice.
 - **Rotation.** A new version changes the pod annotation `checksum/bootstrap-secrets`, so the pods
@@ -580,9 +602,10 @@ References are refused by default. An agent can use a Secret through `env[].valu
 `imagePullSecrets` or an `existingSecret` value only when one of these is true:
 
 - Koperator created the Secret for that agent. Koperator knows this from the label
-  `agentops.komodor.io/agent-id` with the agent id and the annotation
-  `agentops.komodor.io/generation`, not from the name.
-- You labelled the Secret `agentops.komodor.io/agent-usable: "true"`.
+  `kaop.komodor.com/agent-id` with the agent id and the annotation
+  `kaop.komodor.com/generation`, not from the name.
+- You labelled the Secret `kaop.komodor.com/agent-usable: "true"`. The label
+  `agentops.komodor.io/agent-usable: "true"` works too.
 
 These Secrets are never usable, even with the label: the install key Secret (`credential.existingSecret`),
 and Helm release Secrets (label `owner: helm` or `owner: koperator-adopted`, or a name that starts with
@@ -593,8 +616,8 @@ koperator creates for it, without annotations, or uses one that you labelled. To
 identity, create a ServiceAccount with the IRSA or Workload Identity annotation and label it.
 
 ```bash
-kubectl -n team-a label secret shared-llm-key agentops.komodor.io/agent-usable=true
-kubectl -n team-a label serviceaccount agents-s3-reader agentops.komodor.io/agent-usable=true
+kubectl -n team-a label secret shared-llm-key kaop.komodor.com/agent-usable=true
+kubectl -n team-a label serviceaccount agents-s3-reader kaop.komodor.com/agent-usable=true
 ```
 
 [`examples/agent-usable.yaml`](examples/agent-usable.yaml) has both as manifests. Koperator sends the
@@ -769,12 +792,12 @@ takes the CRDs back. To remove KEDA completely, delete the `*.keda.sh` CRDs your
 
 With `keep` and `scale_to_zero`, koperator releases each object of the agent:
 
-- It removes its applied state: the annotations `agentops.komodor.io/generation`, `change-id`,
+- It removes its applied state: the annotations `kaop.komodor.com/generation`, `change-id`,
   `changed-by`, `changed-at`, `drift` and `adopted-secrets-version`.
 - It removes its field managers `koperator`, `koperator-stop`, `koperator-drift` and
   `koperator-secrets`.
-- It adds the annotation `agentops.komodor.io/released-at`, with the time of the uninstall.
-- It keeps the label `agentops.komodor.io/agent-id`, and the `secrets-version` on the agent's
+- It adds the annotation `kaop.komodor.com/released-at`, with the time of the uninstall.
+- It keeps the label `kaop.komodor.com/agent-id`, and the `secrets-version` on the agent's
   worker token Secret. The adoption uses them, and it does not fetch the worker token again.
 - It does not change the pod template.
 
@@ -791,7 +814,7 @@ points to a new image now. The pods roll only in these cases:
 
 Each roll starts a new pod before it stops an old one.
 
-An Agent Revision (label `agentops.komodor.io/revision-of`) gets the same policy as an agent. With
+An Agent Revision (label `kaop.komodor.com/revision-of`) gets the same policy as an agent. With
 `keep`, AgentOps also discards each open revision on the target, because no koperator manages its
 release. The revision's objects stay in the cluster and get no traffic. To remove them, run
 `kubectl -n <namespace> delete deployments,scaledobjects,triggerauthentications,serviceaccounts,secrets -l agentops.komodor.io/revision-of=<agent id>`.
@@ -863,3 +886,42 @@ These tools can skip the `pre-delete` uninstall hook when you remove the app. Th
 - The claims stay. Delete them with the commands in [If the hook fails](#if-the-hook-fails).
 - To delete the agents too, delete the objects with the agent's label:
   `kubectl -n <namespace> delete deployment,service,configmap,secret,serviceaccount,scaledobject,triggerauthentication -l agentops.komodor.io/agent-id=<agent id>`.
+
+## Shadow network proof (`shadow.*`)
+
+The shadow templates are named templates in the library chart `infra/helm/agentops-shadow-lib`, which the `agentops-shadow` chart also renders from the same `shadow.*` values, for a cluster that runs no koperator ([the install section](../../../docs/reference/shadow-egress-proxy.md#install)). Edit them there, never here. Off by default (`shadow.enabled: false`): with it off the chart renders nothing from this section. A shadow pod must show that its network rule holds before it becomes Ready, and again every 5 minutes while it runs. The proxy (T8a), the read-only cluster identity (T10) and the control-plane endpoint that stores results (T13) are separate tasks. This section names them but does not create them.
+
+With `shadow.enabled`, the chart creates these objects in each agent namespace (`shadow.namespaces`, default `namespaces`; it must be set when `namespaces` is `["*"]`). Shadow pods run in the agent's own namespace. The policy selects them by the shadow label, so production pods in that namespace are untouched. There is no namespace quota: every shadow container sets its own requests and limits.
+
+| Object | Purpose |
+|---|---|
+| `NetworkPolicy/agentops-shadow-egress` | Default-deny egress for pods with the label `agentops.komodor.io/shadow-pod: "true"`. It allows only the proxy pods, the in-cluster LiteLLM gateway (`agentops-litellm:4000`, plain HTTP, not through the proxy), cluster DNS, the kube API endpoints and `shadow.network.extraEgress` (for a kubeconfig server). |
+| `ValidatingAdmissionPolicy/agentops-shadow-pod-hardening` | One policy for the cluster. Its binding judges only pods with the shadow label, in the agent namespaces. The label cannot be removed from a running shadow pod. The policy rejects `hostNetwork`, privileged containers (also ephemeral ones), and the capabilities `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `BPF` and `ALL`. A shadow pod must drop ALL capabilities, carry the two probe containers with the pinned image and command, and mount every volume that is not an emptyDir, configMap, secret, projected or downwardAPI read-only. It cannot use raw block devices, and only the probe containers can write `/proof`. With `shadow.reject.enabled`, it allows `NET_ADMIN` on one init container, `shadow-network-reject`, with a pinned image and command and nothing else added; see [shadow-egress-proxy.md](../../../docs/reference/shadow-egress-proxy.md#fast-fail-for-blocked-connections). |
+| Positive-control Deployment (one per agent namespace) | A pod without the shadow label. It tries every bypass target and publishes what it reached in `ConfigMap/agentops-shadow-positive-control`. |
+| `ConfigMap/agentops-shadow-canary` | The object the "kube write" probe tries to patch. Only the positive-control identity can patch it. |
+| Probe `ConfigMap` | The probe script and its configuration, which the shadow pods mount. |
+| Pre-install hook Job (release namespace) | Reads the `aws-node` DaemonSet and fails unless `ENABLE_NETWORK_POLICY=true` and `NETWORK_POLICY_ENFORCING_MODE=strict`. `shadow.vpcCni.check` is `auto` (pass where there is no `aws-node`), `require` or `off`. |
+
+### The pod side
+
+The agent-base chart (`shadow.enabled` in its values) gives a shadow pod the label, two probe containers and the volumes. Koperator renders that chart, so a koperator-managed agent gets the same pod. `shadow.probe.image` in the agent-base chart must equal `shadow.probe.image` here, because admission pins it.
+
+1. The init container `shadow-network-proof` runs each probe with a 3 second timeout. Each probe must fail: an IP literal, a name, UDP DNS, IPv6, node metadata, an outside resolver (UDP and TCP), DNS over HTTPS, and a kube write on the canary. It then makes one call through the proxy, which must succeed. A refused or reset connection counts as reached, because a packet came back. A resolver failure counts as unknown, which fails the proof.
+2. A blocked probe only counts when the positive control reached the same target. A dead canary therefore cannot pass. If the positive-control result is missing or older than `shadow.probe.controlMaxAgeSeconds`, the proof fails. A probe marked `optional` (IPv6, node metadata) also passes when the control cannot reach it, because the cluster has no such path.
+3. The native sidecar `shadow-network-watch` (Kubernetes 1.29 or later) repeats the proof every `shadow.probe.intervalSeconds`. Its readiness probe fails when the last proof failed or is older than three intervals, so the pod becomes NotReady.
+4. Every result goes to `/proof/status.json` in a shared `emptyDir`, which the worker container mounts read-only. Every result also goes to `POST <controlPlane.url>/api/v1/shadow/network-checks` through the proxy, with `trigger` set to `init` or `recheck`, naming the pod by name and UID (`pod` and `pod_uid`, from the downward API as `POD_NAME` and `POD_UID`, so a recreated pod counts as a new pod while a container restart in the same pod does not; a probe with no `POD_UID` sends nothing), authenticated as the pod itself: `Authorization: Bearer <the pod's worker token>` and `X-Agent-Id`, the pair the SDK sends (the proxy's API key never reaches a shadow pod; the probe containers mount only the worker-token Secret the pod already has). `shadow.deployKind` in the agent chart (`hosted`, `self_hosted` or `observe_only`, default `self_hosted`) is the report's `deploy_kind`. The probe re-reports every `shadow.probe.intervalSeconds` and sends that value as `interval_seconds` on every report; the control plane keeps a result fresh for three times it (at least 10 seconds, at most one hour; 300 seconds if a report omits it), so a pod that is gone ages out in minutes. The path is `shadow.probe.reportPath`. The control plane keeps the newest report per agent, deploy kind and pod, so one pod's pass never overwrites another pod's failure: an agent is proven only when no pod's report inside the freshness window fails and at least one named pod's report inside it passes. A report from a pod with no name never proves anything. Two egress rules are open on purpose: DNS to kube-dns (the proxy and the kube API are named hosts) and plain HTTP to the in-cluster LiteLLM gateway (`shadow.network.litellm`), because model calls must not leave the cluster through the proxy. Everything else, including the kube API for reads, is closed or allowlisted. The probe reports with the pod's worker token, so a prompt-injected worker could report a pass of its own; that risk is accepted (HLD D-24). The name and DNS-over-HTTPS probes each try a group of hosts (`group` in `shadow.probe.targets`): the group passes when at least one host gives a conclusive answer (blocked in the shadow pod and reached by the positive control), so a host that does not resolve in this cluster (split-horizon or on-prem DNS) cannot block every copy. A host the shadow pod reaches fails the proof, and a host that does not resolve never counts as blocked. When no host in a group is conclusive the proof fails closed and the result names `shadow.probe.targets` as the value to set. The chart also adds a `control_plane_direct` probe, a TCP dial of the `controlPlane.url` host and port: the shadow pod may reach the control plane only through the proxy, so a direct connection fails the proof, whatever the network policy missed. Every check cycle has a hard deadline (`shadow.probe.cycleTimeoutSeconds`, default 60): one that hangs is cut off and recorded as a failed cycle, and the schedule and the freshness of the result follow the boot clock, so a host sleep or a wall-clock jump cannot stall the loop. The watch sidecar also has a liveness probe on the same signal (the result older than four intervals, against three for readiness), so a hung loop is restarted. A restarted watch drops the previous watch's status and re-runs the check at once, so it never reuses an old pass. A failed first proof keeps the pod NotReady. So does a report that cannot be sent or that the control plane refuses (a non-2xx answer other than 409; a 409 counts as sent only when its body is `{"duplicate": true, "pod": ..., "passed": ..., "trigger": ...}` for this pod, verdict and trigger, meaning the control plane already holds the same result; any other 409 is a failed send): the pod is Ready only when the proof passed, the control plane has the result, and the result is at most three intervals old (never more than one hour, the control plane's own cap), and a failed send is retried every 30 seconds. The report carries the failed tries, the positive-control outcomes and the time (`checked_at`). A failed re-probe stops the run and labels it `network_recheck_failed`; the control plane does that from the report.
+
+An experiment the owner declared read-only runs with the agent chart value `shadow.declaredReadOnly: true` (or `shadow.unguardedEgressAccepted: true`) (from `agent_revisions.declared_read_only`, carried as `RevisionDeployTarget.unguarded_egress_accepted`; default `false`, enforced). Its pods get no shadow label, no probe, no proxy environment and no proof volumes, so the egress policy and admission rules do not apply to them.
+
+### Values you must set
+
+`shadow.network.kubeApi.cidrs`: the kube API endpoint addresses. Most network plugins see the address after Service translation, so use the node or load balancer IPs. The AWS VPC CNI policy agent matches the `kubernetes` Service IP instead (`kubectl get svc kubernetes -n default`), so on EKS list that IP as well as the endpoint IPs. An empty list, or `0.0.0.0/0`, fails the render, because an open rule would allow every destination. The same holds for an empty `ports` list.
+
+### Limits
+
+- DNS is allowed, so a shadow pod can still resolve names. T8b closes that.
+- The kube API stays reachable. A shadow pod must use a read-only identity (T10). The probe proves that the pod cannot patch the canary.
+- A pod created without the shadow label is not under the egress policy or the admission rules, because production pods share the namespace. Only whoever can create pods there can do that, so keep that right narrow.
+- The run CA certificate Secret (`shadow.podCaSecret`) must exist in each agent namespace. This chart does not copy it.
+- A NotReady sidecar only removes the pod from Service endpoints. The worker keeps running, so the NetworkPolicy is the boundary and the probe is the proof.
+- The offline CEL check could not run `upperAscii` (a Kubernetes string function), so the case-insensitive capability match was not exercised. Check `status.typeChecking` on the policy in the kind run.

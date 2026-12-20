@@ -317,6 +317,39 @@ spec:
                         required:
                         - name
                         type: object
+                      shadow:
+                        properties:
+                          declaredReadOnly:
+                            type: boolean
+                          deployKind:
+                            enum:
+                            - self_hosted
+                            - koperator
+                            type: string
+                          enabled:
+                            type: boolean
+                          proxy:
+                            properties:
+                              image:
+                                pattern: ^[a-z0-9]+(([._]|__|-+|[/:])[a-z0-9]+)*@sha256:[a-f0-9]{64}$
+                                type: string
+                            required:
+                            - image
+                            type: object
+                          reject:
+                            properties:
+                              enabled:
+                                type: boolean
+                              image:
+                                type: string
+                            required:
+                            - enabled
+                            - image
+                            type: object
+                        required:
+                        - deployKind
+                        - enabled
+                        type: object
                       shutdownExitMarginSeconds:
                         minimum: 0
                         type: integer

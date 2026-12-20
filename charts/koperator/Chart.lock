@@ -2,5 +2,8 @@ dependencies:
 - name: keda
   repository: https://kedacore.github.io/charts
   version: 2.20.2
-digest: sha256:d081c2720a55151cfb472284df1e06d3210d7367a544c136f9412008ad8a452b
-generated: "2026-10-30T14:48:07.324152-04:00"
+- name: agentops-shadow-lib
+  repository: file://../agentops-shadow-lib
+  version: 0.1.0
+digest: sha256:3ba27e5c1eda0fdafb13bc7f438a9a1e11ec194aa57d9e63f0ec990f750f6cde
+generated: "2026-12-14T11:46:24.583596+02:00"

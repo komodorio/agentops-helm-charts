@@ -185,6 +185,7 @@ spec:
         app.kubernetes.io/component: koperator-uninstall
     spec:
       serviceAccountName: {{ include "koperator.uninstallName" . }}
+      enableServiceLinks: false
       restartPolicy: Never
       {{- with (.Values.imagePullSecrets | default ((.Values.global).imagePullSecrets | default list)) }}
       imagePullSecrets:

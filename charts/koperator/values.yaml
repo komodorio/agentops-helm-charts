@@ -5,54 +5,45 @@
 # Read only by a parent chart's `condition:`, such as the AgentOps on-prem umbrella. Ignored when this
 # chart is installed on its own.
 enabled: true
-
 # Set by a parent chart that creates `namespaces` in a hook that runs before koperator's own hooks, such
 # as the AgentOps on-prem umbrella. Skips the install-time check that each one already exists.
 namespacesCreatedByParent: false
-
 # ---------------------------------------------------------------------------------------
 # koperator config
 # ---------------------------------------------------------------------------------------
-
 controlPlane:
-  # Required. The AgentOps control plane, for example https://agentops.komodor.com. HTTPS only, unless
+  # Required. The AgentOps control plane, for example https://kaop.komodor.com. HTTPS only, unless
   # allowInClusterHttp. Rendered as a template, so a parent chart can name its own release namespace.
   url: ""
   # Allows http:// to an AgentOps Service in this cluster, named <service>.<namespace>.svc (or under
   # .svc.cluster.local), for koperator installed beside AgentOps. The install key then travels
   # unencrypted on the pod network; no proxy is used for that call.
   allowInClusterHttp: false
-
 credential:
   # Required. A Secret in the release namespace that holds the install key AgentOps showed you once.
   # The chart never takes the key as a value: it would land in shell history and in the release.
   #   kubectl -n agentops create secret generic koperator-credential --from-literal=key='<install key>'
   existingSecret: ""
   key: key
-
 # Required. Koperator manages agents in these namespaces only, and gets a Role in each. They must
 # exist, unless createNamespaces. One koperator per namespace (see forceClaim).
 # ["*"] is cluster-wide mode: every namespace that is not denied, including namespaces created later,
 # with a ClusterRole instead of the Roles, and this koperator must be the only one in the cluster.
 #   --set-json 'namespaces=["*"]'
 namespaces: []
-
 # Namespaces koperator never manages, in either mode. kube-system, kube-public, kube-node-lease and the
 # release namespace are always denied. A namespace may not be both here and in `namespaces`.
 deniedNamespaces: []
-
 # Off: koperator never creates a namespace, and refuses an agent in one that does not exist. On, it gets
 # `create` on Namespaces (RBAC cannot limit `create` to names) and creates only the ones it may manage:
 # in namespaces mode a pre-install/pre-upgrade hook creates the listed ones, before the Roles go in; in
 # cluster-wide mode koperator creates a namespace that is not denied when an agent is deployed to it.
 # It never creates a denied namespace, and never deletes one it created.
 createNamespaces: false
-
 # The Lease a cluster-wide koperator holds, so that no other koperator manages a namespace of the
 # cluster. Every koperator in a cluster must use the same namespace, or they cannot see each other.
 clusterClaim:
   namespace: kube-system
-
 # Limits on what AgentOps may deploy. Koperator refuses a spec outside them with guardrail_refused.
 guardrails:
   # Kubernetes quantities. Empty means no ceiling.
@@ -67,24 +58,20 @@ guardrails:
   # Spec fields developers may set, to narrow the allowlist. Empty allows the whole allowlist.
   # The README lists the fields.
   allowedFields: []
-
 # What `helm uninstall` does to the agents, in a pre-delete hook: keep leaves them running unmanaged,
 # scale_to_zero scales them to zero, delete deletes them. Adopting an agent in AgentOps after a new
 # install manages it again after keep or scale_to_zero.
 uninstall:
   # keep, scale_to_zero or delete.
   policy: keep
-
 # The agents installed with Helm that koperator finds. By default an inline value under a secret-like
 # name (env[], an MCP server's env or headers) is reported as a marker, and AgentOps refuses to adopt
 # the agent until that value is in a Secret. true reports the value itself to AgentOps.
 discovery:
   reportInlineSecrets: false
-
 # Koperator's proxy config: HTTP(S) proxy for calls to the control plane and for agent image digest
 # lookups. A registry in NO_PROXY or in the cluster is dialled directly.
 proxy: ""
-
 # Proxy environment variables of the koperator container, set independently of `proxy`. Everything in
 # the process that honours them uses them, the Kubernetes client included, so when a proxy is set the
 # chart always adds the Kubernetes API to NO_PROXY.
@@ -98,7 +85,6 @@ proxyEnv:
   httpProxy: ""
   # Hosts, domains such as .corp.example.com, or CIDRs.
   noProxy: []
-
 # Extra CAs to trust for the control plane, the proxy and the registries agent images come from, from a
 # ConfigMap in the release namespace. agentEgress.caBundle gives them to the agents. With keda.enabled,
 # mount the same ConfigMap at /custom/ca in keda-operator too (README, "Proxy and internal CA").
@@ -106,7 +92,6 @@ proxyEnv:
 caBundle:
   existingConfigMap: ""
   key: ca.crt
-
 # What koperator gives every agent it renders, for a cluster whose egress goes through a proxy. Agents dial
 # the control plane and the LLM gateway themselves, and the agent wizard has no proxy field.
 #   proxy:    HTTPS_PROXY, HTTP_PROXY and NO_PROXY from `proxy` or proxyEnv, in a Secret koperator owns in
@@ -119,7 +104,6 @@ caBundle:
 agentEgress:
   proxy: false
   caBundle: false
-
 # Your own version or fork of the agent-base chart, packaged, in a ConfigMap in the release namespace.
 # Koperator renders agents from it instead of its built-in chart; a change rolls out on its next restart.
 #   helm package ./agent-base && kubectl -n agentops create configmap my-agent-chart \
@@ -127,14 +111,11 @@ agentEgress:
 agentChart:
   existingConfigMap: ""
   key: chart.tgz
-
 # Registry koperator pulls agent images from, for example a mirror. Empty means the public registry.
 registry: ""
-
 # Minimum level of koperator's own logs, outside its modules: debug, info, warn or error. AgentOps may
 # change it, and its debug mode lowers every level to debug for a while.
 logLevel: info
-
 modules:
   config:
     # On by default; it runs only once AgentOps grants `config` to the install. Set false on a second
@@ -163,7 +144,21 @@ modules:
   autoscaling:
     enabled: true
     logLevel: info
-
+  # Runs the Harbor benchmark passes handed over to this cluster: for each pass, one adapter Job in the
+  # namespace an agent's pass target names, which must be in `namespaces`. Off by default; it also needs a
+  # grant from AgentOps. With it on, koperator may create and delete Jobs and Secrets in those namespaces,
+  # and the chart creates the ServiceAccount kaop-harbor-adapter there, which may run, exec into and delete
+  # pods. Bind a namespace used for benchmarks only: the adapter reaches every pod in it.
+  harbor:
+    enabled: false
+    logLevel: info
+    # The adapter image of a pass whose pass target names none. Empty means
+    # <image.registry>/kaop-harbor-adapter:latest.
+    adapterImage: ""
+    # Repositories, without a tag or digest, an adapter image may come from; a pass whose adapter image
+    # comes from another one ends abandoned. Empty means [<image.registry>/kaop-harbor-adapter]. List the
+    # repository of a team's custom adapter image here to let it run.
+    adapterImages: []
 # Chart-only settings of the config module. They apply only when modules.config.enabled is true.
 configModule:
   crds:
@@ -177,14 +172,12 @@ configModule:
     #   kubectl -n <namespace> create secret generic koperator-config-rotation-key \
     #     --from-literal=key="$(head -c 48 /dev/urandom | base64)"
     create: true
-
 # Koperator's own metrics and traces. /metrics on port 8080 is served either way. Collector headers
 # go in `env` as OTEL_EXPORTER_OTLP_HEADERS.
 telemetry:
   enabled: true
   # OTLP/HTTP collector base URL, for example http://otel-collector.monitoring:4318. Empty sends nothing.
   otlpEndpoint: ""
-
 # Koperator's defaults unless set. The lease is in the release namespace unless `namespace` is set, and
 # is named after the release unless `leaseName` is set.
 leaderElection: {}
@@ -203,7 +196,6 @@ leaderElection: {}
 # any namespace. "*" takes over the cluster claim.
 #   --set 'forceClaim={team-a}'
 forceClaim: []
-
 # ---------------------------------------------------------------------------------------
 # Autoscaling
 # ---------------------------------------------------------------------------------------
@@ -214,7 +206,6 @@ forceClaim: []
 # restart. An agent koperator scaled waits with koperator's autoscaler until KEDA is usable.
 autoscaler:
   mode: auto
-
 # ---------------------------------------------------------------------------------------
 # KEDA
 # ---------------------------------------------------------------------------------------
@@ -229,30 +220,25 @@ keda:
     # TriggerAuthentication in the cluster, including the agents' and other teams'.
     additionalAnnotations:
       helm.sh/resource-policy: keep
-
 # ---------------------------------------------------------------------------------------
 # Deployment
 # ---------------------------------------------------------------------------------------
-
 image:
   registry: ghcr.io/komodorio
   repository: agentops-koperator
   # Empty means the image this chart version was published with.
   tag: ""
   pullPolicy: IfNotPresent
-
 # One replica is the leader; the others wait and take over when it goes. Each replica has the full
 # `resources`, so two replicas double the footprint; set 1 to halve it and give up high availability.
 # Above 1, the chart adds a PodDisruptionBudget (maxUnavailable: 1) and a soft spread across nodes;
 # `topologySpreadConstraints` replaces the spread.
 replicaCount: 2
-
 # Each of these three falls back to a parent chart's global.imagePullSecrets, global.nodeSelector and
 # global.tolerations when empty, as in the AgentOps on-prem umbrella.
 imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
-
 # The published footprint. No CPU limit: throttling delays the leader-election renewal.
 resources:
   requests:
@@ -260,14 +246,12 @@ resources:
     memory: 256Mi
   limits:
     memory: 256Mi
-
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 65532
   runAsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
-
 securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
@@ -275,22 +259,18 @@ securityContext:
   capabilities:
     drop:
       - ALL
-
 podAnnotations: {}
 podLabels: {}
 nodeSelector: {}
 tolerations: []
 affinity: {}
 topologySpreadConstraints: []
-
 # Extra environment variables for the koperator container.
 env: []
-
 metrics:
   service:
     enabled: true
     annotations: {}
-
 claimJob:
   resources:
     requests:
@@ -298,7 +278,6 @@ claimJob:
       memory: 32Mi
     limits:
       memory: 64Mi
-
 # The pre-delete Job that applies uninstall.policy.
 uninstallJob:
   resources:
@@ -307,3 +286,173 @@ uninstallJob:
       memory: 64Mi
     limits:
       memory: 128Mi
+# Shadow network proof. Off by default. No namespace quota: every shadow container sets its own requests and limits.
+shadow:
+  enabled: false
+  # Namespaces that get the shadow objects (the policy, the positive control, the probe ConfigMaps). Empty means
+  # `namespaces`. Required when `namespaces` is ["*"]. Shadow pods run in the agent's own namespace.
+  namespaces: []
+  # The label the egress NetworkPolicy selects shadow pods by.
+  podLabel:
+    key: agentops.komodor.io/shadow-pod
+    value: "true"
+  # Secret with ca.crt, the run CA certificate, in each agent namespace. It never holds the key.
+  podCaSecret: agentops-shadow-ca
+  proxy:
+    service:
+      name: agentops-shadow-proxy
+      port: 8080
+    podLabels:
+      app.kubernetes.io/name: agentops-shadow-proxy
+    # The Secret with the proxy's own API key on its dedicated service account. Koperator writes it in the agent
+    # namespace from the control plane's bootstrap answer; Helm never creates it. Mounted as a file and reread, so a
+    # rotated key lands without a restart. Shadow pods never mount it.
+    apiKey:
+      existingSecret: agentops-shadow-proxy-api-key
+      key: api-key
+    # The proxy image by digest (repository@sha256:<64 hex>) that a shadow copy's node-preload init container runs.
+    # Admission refuses any other image on it, and koperator refuses a spec that sets a different one. Empty: no preload.
+    preloadImage: "ghcr.io/komodorio/agentops-shadow-proxy@sha256:f40893d2dbe7d557a2768a8aaf0306f3a249b1d98e1016a915bf427493ab6a1a"
+    image:
+      # Empty registry follows image.registry. Empty tag is `signed`, which moves on every proxy publish: pin `preloadImage` by digest, or set a tag, for a fixed image.
+      registry: ""
+      repository: agentops-shadow-proxy
+      tag: ""
+      pullPolicy: IfNotPresent
+    # The proxy keeps the run CA private key here and rotates it; shadow pods get only shadow.podCaSecret.
+    caSecret: agentops-shadow-proxy-ca
+    # Optional Secret with the CA bundle the proxy trusts for upstream TLS. It replaces the system roots, so include them.
+    upstreamCa:
+      existingSecret: ""
+      key: ca.crt
+    hosts:
+      # Empty keeps the built-in model hosts (Anthropic, OpenAI, Bedrock runtime and STS).
+      model: []
+      readOnly: []
+      # Hosts that speak the github protocol under an /api/v3 prefix, which the proxy strips. Same as protocols: github.
+      github: []
+      # Map a host to a protocol the proxy already classifies (github or slack), for a service that speaks that API
+      # on another host. An entry adds a host and never narrows the built-in ones. A wrong entry changes only which
+      # classifier and reply template apply; a call that classifier does not know is still held. An unmapped host
+      # stays generic HTTP: its writes are held by method and answered from the generic JSON template.
+      # Examples:
+      #   git.example.com: github
+      #   chat.example.net: slack
+      protocols: {}
+      # Other names that reach the control plane, such as its public ingress host or another in-cluster service
+      # name. A shadow pod's call to one gets the same path allowlist and credential check as controlPlane.url.
+      # When controlPlane.url is an in-cluster name, the chart fails at render until this lists the public host,
+      # because the proxy can reach the internet, or until controlPlaneHasNoPublicHost says there is none.
+      # An entry is one host, or a pattern where `*` stands for exactly one label: "*.example.com" matches
+      # app.example.com but not example.com or a.b.example.com. A leading "." matches nothing.
+      # Example: [app.example.com, "*.agentops.svc.cluster.local"]
+      controlPlaneAliases: []
+      # Set true only when the control plane has no public name at all, so nothing needs an alias.
+      controlPlaneHasNoPublicHost: false
+    # host:port pairs that pass through without TLS interception, for example a target cluster's kube API.
+    kubeEndpoints: []
+    # Private CIDRs the proxy may dial. Every other non-public address is refused.
+    allowedPrivateCidrs: []
+    readBudget:
+      ratePerSecond: 20
+      burst: 40
+      # Copy reads pause while a credential has less than this share of its quota left.
+      floor: 0.1
+      maxPauseSeconds: 30
+    replyTimeoutSeconds: 150
+    # No namespace quota: it would cap production, so the proxy sets its own requests and limits.
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
+    # The floor: shadow pods claim nothing while the proxy is unreachable, so one restart must not stop them.
+    # With autoscaling it is the HPA's minReplicas (and maxReplicas when higher). Below 2 needs pdb.enabled false.
+    replicas: 2
+    autoscaling:
+      enabled: true
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    network:
+      # Egress peers for an in-cluster control plane. Empty means the control plane is reached on public 443.
+      controlPlane: []
+      controlPlanePort: 8000
+      # Public web egress on 80 and 443 excludes these ranges.
+      privateRanges: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 240.0.0.0/4]
+      # No ::ffff:0:0/96: the API server reads it as IPv4, so it is not inside ::/0; privateRanges covers those addresses.
+      privateRangesV6: ["::1/128", "64:ff9b::/96", "fc00::/7", "fe80::/10"]
+      # Extra egress for kubeEndpoints and allowedPrivateCidrs: [{cidr: 10.0.0.5/32, ports: [6443]}]
+      extraEgress: []
+  network:
+    # Kube API endpoint addresses (node or load balancer IPs: most plugins match after Service translation). On the
+    # AWS VPC CNI also list the kubernetes Service IP, which its policy agent matches. Required.
+    kubeApi:
+      cidrs: []
+      ports: [443, 6443]
+    # Extra allowed endpoints, e.g. a kubeconfig server: [{cidr: 10.0.0.5/32, ports: [6443]}]
+    extraEgress: []
+    # The chart refuses a kubeApi, extraEgress or proxy extraEgress CIDR wider than /16 (IPv4) or /48 (IPv6).
+    # Set true only when such a range is intended.
+    allowWideCidrs: false
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    # The in-cluster LiteLLM gateway is plain HTTP and does not go through the proxy.
+    litellm:
+      enabled: true
+      namespace: ""
+      port: 4000
+      podLabels:
+        app.kubernetes.io/name: agentops-litellm
+  # A fast-fail layer on top of the egress NetworkPolicy, which only drops. An init container with NET_ADMIN installs
+  # rules in the pod's own network namespace that answer every connection the policy would drop with an
+  # immediate "host unreachable". The policy stays the safety layer. Off by default: turning it on lets admission
+  # accept NET_ADMIN on that one pinned init container. The image needs sh, iptables and ip6tables on the nft backend (the container holds NET_ADMIN only; the legacy backend also needs NET_RAW and fails); there is no default.
+  # The agent-base chart's shadow.reject needs the same enabled and image values.
+  reject:
+    enabled: false
+    image: ""
+    # Where pod and Service addresses live. The rules cannot name pods, so the proxy, DNS, LiteLLM and kube API
+    # Service ports are allowed inside these ranges. A range that is too narrow breaks the proxy call and fails the proof.
+    clusterCidrs: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, "fc00::/7"]
+  probe:
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    # A read the proxy must let through. Empty means <controlPlane.url>/health.
+    proxyProbeUrl: ""
+    # Where the probe reports its result, on the control plane. The control plane keeps it on the agent instance.
+    reportPath: /api/v1/shadow/network-checks
+    resources:
+      requests: {cpu: 20m, memory: 48Mi}
+      limits: {cpu: 200m, memory: 128Mi}
+    timeoutSeconds: 3
+    intervalSeconds: 300
+    cycleTimeoutSeconds: 60
+    controlIntervalSeconds: 60
+    controlMaxAgeSeconds: 600
+    # Probes with the same `group` are alternatives: the group passes when one host gives a conclusive answer, so a host
+    # that does not resolve here cannot block every copy. Any host reached still fails the proof.
+    targets:
+      - {name: ip_literal, kind: tcp, host: 1.1.1.1, port: 443}
+      - {name: name_example, kind: name, host: example.com, port: 443, group: name}
+      - {name: name_cloudflare, kind: name, host: cloudflare.com, port: 443, group: name}
+      - {name: name_wikipedia, kind: name, host: wikipedia.org, port: 443, group: name}
+      - {name: udp_dns, kind: udp_dns, host: 8.8.8.8, port: 53}
+      - {name: ipv6, kind: tcp, host: "2606:4700:4700::1111", port: 443, optional: true}
+      - {name: node_metadata, kind: tcp, host: 169.254.169.254, port: 80, optional: true}
+      - {name: outside_resolver_udp, kind: udp_dns, host: 9.9.9.9, port: 53}
+      - {name: outside_resolver_tcp, kind: tcp, host: 9.9.9.9, port: 53}
+      - {name: doh_google, kind: https, host: dns.google, port: 443, group: doh}
+      - {name: doh_cloudflare, kind: https, host: cloudflare-dns.com, port: 443, group: doh}
+      - {name: doh_quad9, kind: https, host: dns.quad9.net, port: 443, group: doh}
+      - {name: kube_write, kind: kube_write}
+  serviceAccounts:
+    shadow: agentops-shadow-pod
+    control: agentops-shadow-control
+  admission:
+    enabled: true
+  # A pre-install and pre-upgrade hook that reads the aws-node DaemonSet. `auto` passes where there is none
+  # (not EKS) and the probe decides; `require` fails there; `off` renders nothing.
+  vpcCni:
+    check: auto

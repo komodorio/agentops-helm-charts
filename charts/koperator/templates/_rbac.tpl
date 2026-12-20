@@ -55,3 +55,25 @@
   resources: ["horizontalpodautoscalers"]
   verbs: ["list", "watch"]
 {{- end -}}
+
+
+{{- /* The harbor module (D-8): the adapter Job of each pass, created suspended and started with `patch` once its
+       token Secret exists, deleted when the pass ends; the Job's pod and events say why it cannot start. Koperator
+       never execs into a pod: the adapter's own ServiceAccount does (harbor-adapter.yaml). */ -}}
+{{- define "koperator.harborRules" -}}
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list", "watch", "create", "patch", "delete"]
+{{- if not .Values.modules.workloads.enabled }}
+# The adapter's token Secret, which its Job owns. The workloads module's rules already cover Secrets, pods and events.
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "list", "create", "update", "delete"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["list"]
+{{- end }}
+{{- end -}}

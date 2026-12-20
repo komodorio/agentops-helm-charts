@@ -167,13 +167,15 @@ spec:
                             \ a control-plane handler registered by (module_key, step_key) \u2014 no agent,\
                             \ no LLM, no runs row \u2014 for steps that are pure bookkeeping. HUMAN_DECISION\
                             \ is engine-owned waiting: it parks the run on a question and resumes on the\
-                            \ operator's answer, again with no agent and no run. Only the first dispatches\
-                            \ an agent, which is why module_workflow_step_runs.run_id is nullable for\
-                            \ the other two."
+                            \ operator's answer, again with no agent and no run. AGENT dispatches the\
+                            \ step's one bound agent directly with the step's input, no orchestrator in\
+                            \ between. Only ORCHESTRATED and AGENT dispatch an agent, which is why module_workflow_step_runs.run_id\
+                            \ is nullable for the others."
                           enum:
                           - orchestrated
                           - deterministic
                           - human_decision
+                          - agent
                           type: string
                       required:
                       - name
@@ -228,6 +230,7 @@ spec:
                 - k8s_cost
                 - devops_dbs
                 - devops_git
+                - sdlc_bug_loop
                 type: string
               name:
                 description: "The resource's name in AgentOps, unique within the account this namespace\
