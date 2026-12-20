@@ -1,0 +1,9 @@
+controlPlane:
+  url: https://agentops.komodor.com
+namespaces: [team-a]
+image:
+  tag: ci
+shadow:
+  network:
+    kubeApi:
+      cidrs: [10.0.0.1/32]

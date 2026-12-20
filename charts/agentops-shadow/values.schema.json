@@ -1,0 +1,640 @@
+{
+  "type": "object",
+  "properties": {
+    "controlPlane": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "AgentOps base URL. Required. HTTPS, or HTTP to a loopback host for local development, or to an in-cluster Service when allowInClusterHttp is true."
+        },
+        "allowInClusterHttp": {
+          "type": "boolean",
+          "description": "Allow http:// to a <service>.<namespace>.svc control plane. Off by default: the proxy sends its API key on this URL."
+        }
+      },
+      "additionalProperties": false
+    },
+    "namespaces": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Namespaces that get the shadow objects. shadow.namespaces overrides it. [\"*\"] is refused.",
+      "x-forbidoverride": true
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "registry": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string",
+          "description": "Empty means the image this chart version was published with."
+        }
+      },
+      "additionalProperties": false
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "global": {
+      "type": "object",
+      "description": "Values a parent chart shares. Only global.imagePullSecrets is read, when imagePullSecrets is empty.",
+      "additionalProperties": true
+    },
+    "agentops-shadow-lib": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "shadow": {
+      "type": "object",
+      "properties": {
+        "admission": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Renders the shadow-writes network proof: the egress NetworkPolicy, the admission policy, the positive-control pod and the probe configuration. Off by default."
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Namespaces that get the shadow objects. Empty means `namespaces`. Required when `namespaces` is [\"*\"]."
+        },
+        "network": {
+          "type": "object",
+          "properties": {
+            "allowWideCidrs": {
+              "type": "boolean",
+              "description": "Allow a kubeApi or extraEgress CIDR wider than /16 (IPv4) or /48 (IPv6)."
+            },
+            "dns": {
+              "type": "object",
+              "properties": {
+                "namespace": {
+                  "type": "string"
+                },
+                "podLabels": {
+                  "type": "object",
+                  "description": "Labels of the cluster DNS pods.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "extraEgress": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "cidr": {
+                    "type": "string"
+                  },
+                  "ports": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "description": "Extra allowed endpoints, for example a kubeconfig server."
+            },
+            "kubeApi": {
+              "type": "object",
+              "properties": {
+                "cidrs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Kube API endpoint addresses. Required when shadow.enabled."
+                },
+                "ports": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "litellm": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "namespace": {
+                  "type": "string"
+                },
+                "podLabels": {
+                  "type": "object",
+                  "description": "Labels of the LiteLLM pods.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "port": {
+                  "type": "integer"
+                }
+              },
+              "description": "The in-cluster LiteLLM gateway, allowed directly because it does not go through the proxy.",
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "podCaSecret": {
+          "type": "string",
+          "description": "Secret in the shadow namespace with ca.crt, the run CA certificate."
+        },
+        "podLabel": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "Label key the NetworkPolicy selects shadow pods by."
+            },
+            "value": {
+              "type": "string",
+              "description": "Label value."
+            }
+          },
+          "additionalProperties": false
+        },
+        "probe": {
+          "type": "object",
+          "properties": {
+            "controlIntervalSeconds": {
+              "type": "integer",
+              "minimum": 10
+            },
+            "controlMaxAgeSeconds": {
+              "type": "integer",
+              "minimum": 30
+            },
+            "cycleTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 10
+            },
+            "image": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]*(@sha256:[a-f0-9]{64})?$"
+            },
+            "intervalSeconds": {
+              "type": "integer",
+              "minimum": 10
+            },
+            "proxyProbeUrl": {
+              "type": "string"
+            },
+            "reportPath": {
+              "type": "string"
+            },
+            "resources": {
+              "type": "object",
+              "description": "Requests and limits of each probe container."
+            },
+            "targets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "group": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "tcp",
+                      "name",
+                      "udp_dns",
+                      "https",
+                      "kube_write"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "optional": {
+                    "type": "boolean"
+                  },
+                  "port": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          },
+          "additionalProperties": false
+        },
+        "proxy": {
+          "type": "object",
+          "properties": {
+            "allowedPrivateCidrs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Private CIDRs the proxy may dial."
+            },
+            "apiKey": {
+              "type": "object",
+              "properties": {
+                "existingSecret": {
+                  "type": "string",
+                  "description": "Secret with the proxy's own API key. Koperator writes it in the agent namespace; the proxy mounts it as a file."
+                },
+                "key": {
+                  "type": "string",
+                  "description": "Key inside the Secret."
+                }
+              },
+              "additionalProperties": false
+            },
+            "autoscaling": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "maxReplicas": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "targetCPUUtilizationPercentage": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "additionalProperties": false
+            },
+            "caSecret": {
+              "type": "string",
+              "description": "Secret where the proxy keeps and rotates the run CA private key."
+            },
+            "hosts": {
+              "type": "object",
+              "properties": {
+                "controlPlaneAliases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Other names that reach the control plane; they get the same path allowlist and credential check."
+                },
+                "controlPlaneHasNoPublicHost": {
+                  "type": "boolean",
+                  "description": "The control plane has no public name, so an in-cluster controlPlane.url needs no alias."
+                },
+                "github": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "model": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "protocols": {
+                  "type": "object",
+                  "description": "Extra hosts for a protocol the proxy already classifies. Adds hosts, never narrows the built-in ones.",
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "github",
+                      "slack"
+                    ]
+                  }
+                },
+                "readOnly": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "image": {
+              "type": "object",
+              "properties": {
+                "pullPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Always",
+                    "IfNotPresent",
+                    "Never"
+                  ]
+                },
+                "registry": {
+                  "type": "string",
+                  "description": "Empty means image.registry."
+                },
+                "repository": {
+                  "type": "string"
+                },
+                "tag": {
+                  "type": "string",
+                  "description": "Empty means the chart's image tag."
+                }
+              },
+              "additionalProperties": false
+            },
+            "kubeEndpoints": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "host:port pairs that pass through without TLS interception."
+            },
+            "network": {
+              "type": "object",
+              "properties": {
+                "controlPlane": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "description": "Egress peers for an in-cluster control plane."
+                },
+                "controlPlanePort": {
+                  "type": "integer"
+                },
+                "extraEgress": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "cidr": {
+                        "type": "string"
+                      },
+                      "ports": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "required": [
+                      "cidr",
+                      "ports"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "privateRanges": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "privateRangesV6": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "pdb": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "minAvailable": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "podLabels": {
+              "type": "object",
+              "description": "Labels of the proxy pods.",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "preloadImage": {
+              "type": "string",
+              "description": "The shadow proxy image, by digest, that a shadow copy's node-preload init container runs. The admission policy pins the init container to it, and koperator sets shadow.proxy.image to it. Empty means no preload, and the policy refuses one.",
+              "pattern": "^([a-z0-9]+(([._]|__|-+|[/:])[a-z0-9]+)*@sha256:[a-f0-9]{64})?$"
+            },
+            "readBudget": {
+              "type": "object",
+              "properties": {
+                "burst": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "floor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "maxPauseSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "ratePerSecond": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "replicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "replyTimeoutSeconds": {
+              "type": "number",
+              "minimum": 1
+            },
+            "resources": {
+              "type": "object",
+              "properties": {
+                "limits": {
+                  "type": "object",
+                  "properties": {
+                    "cpu": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "memory": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "requests": {
+                  "type": "object",
+                  "properties": {
+                    "cpu": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "memory": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "requests",
+                "limits"
+              ],
+              "additionalProperties": false
+            },
+            "service": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Proxy Service name."
+                },
+                "port": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            },
+            "upstreamCa": {
+              "type": "object",
+              "properties": {
+                "existingSecret": {
+                  "type": "string",
+                  "description": "Optional Secret with an extra CA bundle the proxy trusts upstream."
+                },
+                "key": {
+                  "type": "string",
+                  "description": "Key inside the Secret."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "reject": {
+          "type": "object",
+          "properties": {
+            "clusterCidrs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Ranges that hold pod and Service addresses. The proxy, DNS, LiteLLM and kube API ports are allowed inside them."
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "image": {
+              "type": "string",
+              "description": "Image with sh, iptables and ip6tables, as repo@sha256:<64 hex> with no tag. iptables must use the nft backend: the container holds NET_ADMIN only and the legacy backend also needs NET_RAW. Required when enabled; admission pins it.",
+              "pattern": "^$|^[^@:/\\s]+(:[0-9]+)?(/[^@:/\\s]+)+@sha256:[0-9a-f]{64}$"
+            }
+          },
+          "description": "Fast-fail rules in the shadow pod's network namespace, installed by a pinned init container with NET_ADMIN. The egress NetworkPolicy stays the safety layer.",
+          "additionalProperties": false
+        },
+        "serviceAccounts": {
+          "type": "object",
+          "properties": {
+            "control": {
+              "type": "string"
+            },
+            "shadow": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "vpcCni": {
+          "type": "object",
+          "properties": {
+            "check": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "require",
+                "off"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "description": "Shadow-writes network proof for shadow pods.",
+      "additionalProperties": false
+    }
+  },
+  "title": "agentops-shadow chart values",
+  "description": "The shadow block is the koperator chart's shadow block, copied; a test keeps the two equal.",
+  "additionalProperties": false
+}

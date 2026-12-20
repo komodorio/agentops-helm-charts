@@ -1,0 +1,6 @@
+dependencies:
+- name: agentops-shadow-lib
+  repository: file://../agentops-shadow-lib
+  version: 0.1.0
+digest: sha256:b5f1c0b25a81d42eef0a6f8d07a3d03524c5a4d63da58345233c810607aa83a6
+generated: "2026-12-14T11:52:56.733171+02:00"

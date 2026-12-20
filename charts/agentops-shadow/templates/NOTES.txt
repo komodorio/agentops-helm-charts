@@ -1,0 +1,7 @@
+The shadow objects are in: {{ include "agentops-shadow.namespaces" . }}
+
+Create the proxy's API key Secret in each of those namespaces. Helm never creates it, and the proxy waits for it:
+
+  kubectl -n <namespace> create secret generic {{ .Values.shadow.proxy.apiKey.existingSecret }} --from-literal={{ .Values.shadow.proxy.apiKey.key }}=<the account's shadow proxy key>
+
+Get the key from the control plane with POST /api/v1/shadow-proxy-key (an owner or admin), or the get_shadow_proxy_install MCP tool.

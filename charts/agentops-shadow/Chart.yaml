@@ -1,0 +1,15 @@
+apiVersion: v2
+appVersion: 1e12d81f22af
+dependencies:
+- name: agentops-shadow-lib
+  repository: file://../agentops-shadow-lib
+  version: 0.1.0
+description: The AgentOps shadow egress proxy, network policies, admission policy
+  and network probe, for a cluster that runs no koperator.
+home: https://komodor.com
+keywords:
+- agentops
+- shadow
+name: agentops-shadow
+type: application
+version: 0.1.9570

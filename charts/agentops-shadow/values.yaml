@@ -1,0 +1,185 @@
+# The shadow egress proxy, the network policies, the admission policy and the network probe, for a cluster that
+# runs no koperator. The `shadow` block below is the one the koperator chart takes under the same key.
+
+controlPlane:
+  # Required. The AgentOps control plane, for example https://kaop.komodor.com. Rendered as a template.
+  url: ""
+  # http:// is refused except to loopback. Set true to allow http:// to a <service>.<namespace>.svc address.
+  allowInClusterHttp: false
+# Required: the namespaces the agents run in, one set of shadow objects in each. `shadow.namespaces` overrides it.
+namespaces: []
+image:
+  registry: ghcr.io/komodorio
+  # Empty means the image this chart version was published with (the chart's appVersion).
+  tag: ""
+imagePullSecrets: []
+# Shadow network proof. Off by default. No namespace quota: every shadow container sets its own requests and limits.
+shadow:
+  enabled: true
+  # Namespaces that get the shadow objects (the policy, the positive control, the probe ConfigMaps). Empty means
+  # `namespaces`. Required when `namespaces` is ["*"]. Shadow pods run in the agent's own namespace.
+  namespaces: []
+  # The label the egress NetworkPolicy selects shadow pods by.
+  podLabel:
+    key: agentops.komodor.io/shadow-pod
+    value: "true"
+  # Secret with ca.crt, the run CA certificate, in each agent namespace. It never holds the key.
+  podCaSecret: agentops-shadow-ca
+  proxy:
+    service:
+      name: agentops-shadow-proxy
+      port: 8080
+    podLabels:
+      app.kubernetes.io/name: agentops-shadow-proxy
+    # The Secret with the proxy's own API key on its dedicated service account. Koperator writes it in the agent
+    # namespace from the control plane's bootstrap answer; Helm never creates it. Mounted as a file and reread, so a
+    # rotated key lands without a restart. Shadow pods never mount it.
+    apiKey:
+      existingSecret: agentops-shadow-proxy-api-key
+      key: api-key
+    # The proxy image by digest (repository@sha256:<64 hex>) that a shadow copy's node-preload init container runs.
+    # Admission refuses any other image on it, and koperator refuses a spec that sets a different one. Empty: no preload.
+    preloadImage: "ghcr.io/komodorio/agentops-shadow-proxy@sha256:f40893d2dbe7d557a2768a8aaf0306f3a249b1d98e1016a915bf427493ab6a1a"
+    image:
+      # Empty registry follows image.registry. Empty tag is `signed`, which moves on every proxy publish: pin `preloadImage` by digest, or set a tag, for a fixed image.
+      registry: ""
+      repository: agentops-shadow-proxy
+      tag: ""
+      pullPolicy: IfNotPresent
+    # The proxy keeps the run CA private key here and rotates it; shadow pods get only shadow.podCaSecret.
+    caSecret: agentops-shadow-proxy-ca
+    # Optional Secret with the CA bundle the proxy trusts for upstream TLS. It replaces the system roots, so include them.
+    upstreamCa:
+      existingSecret: ""
+      key: ca.crt
+    hosts:
+      # Empty keeps the built-in model hosts (Anthropic, OpenAI, Bedrock runtime and STS).
+      model: []
+      readOnly: []
+      # Hosts that speak the github protocol under an /api/v3 prefix, which the proxy strips. Same as protocols: github.
+      github: []
+      # Map a host to a protocol the proxy already classifies (github or slack), for a service that speaks that API
+      # on another host. An entry adds a host and never narrows the built-in ones. A wrong entry changes only which
+      # classifier and reply template apply; a call that classifier does not know is still held. An unmapped host
+      # stays generic HTTP: its writes are held by method and answered from the generic JSON template.
+      # Examples:
+      #   git.example.com: github
+      #   chat.example.net: slack
+      protocols: {}
+      # Other names that reach the control plane, such as its public ingress host or another in-cluster service
+      # name. A shadow pod's call to one gets the same path allowlist and credential check as controlPlane.url.
+      # When controlPlane.url is an in-cluster name, the chart fails at render until this lists the public host,
+      # because the proxy can reach the internet, or until controlPlaneHasNoPublicHost says there is none.
+      # An entry is one host, or a pattern where `*` stands for exactly one label: "*.example.com" matches
+      # app.example.com but not example.com or a.b.example.com. A leading "." matches nothing.
+      # Example: [app.example.com, "*.agentops.svc.cluster.local"]
+      controlPlaneAliases: []
+      # Set true only when the control plane has no public name at all, so nothing needs an alias.
+      controlPlaneHasNoPublicHost: false
+    # host:port pairs that pass through without TLS interception, for example a target cluster's kube API.
+    kubeEndpoints: []
+    # Private CIDRs the proxy may dial. Every other non-public address is refused.
+    allowedPrivateCidrs: []
+    readBudget:
+      ratePerSecond: 20
+      burst: 40
+      # Copy reads pause while a credential has less than this share of its quota left.
+      floor: 0.1
+      maxPauseSeconds: 30
+    replyTimeoutSeconds: 150
+    # No namespace quota: it would cap production, so the proxy sets its own requests and limits.
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
+    # The floor: shadow pods claim nothing while the proxy is unreachable, so one restart must not stop them.
+    # With autoscaling it is the HPA's minReplicas (and maxReplicas when higher). Below 2 needs pdb.enabled false.
+    replicas: 2
+    autoscaling:
+      enabled: true
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    network:
+      # Egress peers for an in-cluster control plane. Empty means the control plane is reached on public 443.
+      controlPlane: []
+      controlPlanePort: 8000
+      # Public web egress on 80 and 443 excludes these ranges.
+      privateRanges: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 240.0.0.0/4]
+      # No ::ffff:0:0/96: the API server reads it as IPv4, so it is not inside ::/0; privateRanges covers those addresses.
+      privateRangesV6: ["::1/128", "64:ff9b::/96", "fc00::/7", "fe80::/10"]
+      # Extra egress for kubeEndpoints and allowedPrivateCidrs: [{cidr: 10.0.0.5/32, ports: [6443]}]
+      extraEgress: []
+  network:
+    # Kube API endpoint addresses (node or load balancer IPs: most plugins match after Service translation). On the
+    # AWS VPC CNI also list the kubernetes Service IP, which its policy agent matches. Required.
+    kubeApi:
+      cidrs: []
+      ports: [443, 6443]
+    # Extra allowed endpoints, e.g. a kubeconfig server: [{cidr: 10.0.0.5/32, ports: [6443]}]
+    extraEgress: []
+    # The chart refuses a kubeApi, extraEgress or proxy extraEgress CIDR wider than /16 (IPv4) or /48 (IPv6).
+    # Set true only when such a range is intended.
+    allowWideCidrs: false
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    # The in-cluster LiteLLM gateway is plain HTTP and does not go through the proxy.
+    litellm:
+      enabled: true
+      namespace: ""
+      port: 4000
+      podLabels:
+        app.kubernetes.io/name: agentops-litellm
+  # A fast-fail layer on top of the egress NetworkPolicy, which only drops. An init container with NET_ADMIN installs
+  # rules in the pod's own network namespace that answer every connection the policy would drop with an
+  # immediate "host unreachable". The policy stays the safety layer. Off by default: turning it on lets admission
+  # accept NET_ADMIN on that one pinned init container. The image needs sh, iptables and ip6tables on the nft backend (the container holds NET_ADMIN only; the legacy backend also needs NET_RAW and fails); there is no default.
+  # The agent-base chart's shadow.reject needs the same enabled and image values.
+  reject:
+    enabled: false
+    image: ""
+    # Where pod and Service addresses live. The rules cannot name pods, so the proxy, DNS, LiteLLM and kube API
+    # Service ports are allowed inside these ranges. A range that is too narrow breaks the proxy call and fails the proof.
+    clusterCidrs: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, "fc00::/7"]
+  probe:
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    # A read the proxy must let through. Empty means <controlPlane.url>/health.
+    proxyProbeUrl: ""
+    # Where the probe reports its result, on the control plane. The control plane keeps it on the agent instance.
+    reportPath: /api/v1/shadow/network-checks
+    resources:
+      requests: {cpu: 20m, memory: 48Mi}
+      limits: {cpu: 200m, memory: 128Mi}
+    timeoutSeconds: 3
+    intervalSeconds: 300
+    cycleTimeoutSeconds: 60
+    controlIntervalSeconds: 60
+    controlMaxAgeSeconds: 600
+    # Probes with the same `group` are alternatives: the group passes when one host gives a conclusive answer, so a host
+    # that does not resolve here cannot block every copy. Any host reached still fails the proof.
+    targets:
+      - {name: ip_literal, kind: tcp, host: 1.1.1.1, port: 443}
+      - {name: name_example, kind: name, host: example.com, port: 443, group: name}
+      - {name: name_cloudflare, kind: name, host: cloudflare.com, port: 443, group: name}
+      - {name: name_wikipedia, kind: name, host: wikipedia.org, port: 443, group: name}
+      - {name: udp_dns, kind: udp_dns, host: 8.8.8.8, port: 53}
+      - {name: ipv6, kind: tcp, host: "2606:4700:4700::1111", port: 443, optional: true}
+      - {name: node_metadata, kind: tcp, host: 169.254.169.254, port: 80, optional: true}
+      - {name: outside_resolver_udp, kind: udp_dns, host: 9.9.9.9, port: 53}
+      - {name: outside_resolver_tcp, kind: tcp, host: 9.9.9.9, port: 53}
+      - {name: doh_google, kind: https, host: dns.google, port: 443, group: doh}
+      - {name: doh_cloudflare, kind: https, host: cloudflare-dns.com, port: 443, group: doh}
+      - {name: doh_quad9, kind: https, host: dns.quad9.net, port: 443, group: doh}
+      - {name: kube_write, kind: kube_write}
+  serviceAccounts:
+    shadow: agentops-shadow-pod
+    control: agentops-shadow-control
+  admission:
+    enabled: true
+  # A pre-install and pre-upgrade hook that reads the aws-node DaemonSet. `auto` passes where there is none
+  # (not EKS) and the probe decides; `require` fails there; `off` renders nothing.
+  vpcCni:
+    check: auto
