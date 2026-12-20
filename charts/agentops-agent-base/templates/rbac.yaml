@@ -8,9 +8,15 @@ Read access leans on Kubernetes' own aggregated `view` ClusterRole rather than a
 resource list, so CRDs that opt in via `rbac.authorization.k8s.io/aggregate-to-view: "true"` are
 covered as they are installed. `view` deliberately excludes Secrets.
 */ -}}
-{{- if .Values.rbac.create }}
+{{- if and .Values.rbac.create (not (include "agent-base.shadow.enforced" .)) }}
 {{- $sa := include "agent-base.serviceAccountName" . -}}
 {{- $fullname := include "agent-base.fullname" . -}}
+{{- $shadow := (.Values.shadow).enabled -}}
+{{- /*
+A shadow copy never binds `view`: a customer ClusterRole labelled aggregate-to-view would widen it, and the
+copy must not read more than its generated role below, which holds only the rules the control plane filtered.
+*/ -}}
+{{- if not $shadow }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -26,6 +32,7 @@ subjects:
     name: {{ $sa }}
     namespace: {{ .Release.Namespace }}
 ---
+{{- end }}
 {{- /*
 What `view` misses: cluster-scoped reads an investigation genuinely needs (node pressure, volume
 binding, which CRDs/APIs the cluster even has), plus any extraRules the operator adds for CRD
@@ -53,7 +60,7 @@ rules:
   - apiGroups: ["metrics.k8s.io"]
     resources: ["nodes", "pods"]
     verbs: ["get", "list"]
-  {{- if .Values.rbac.secrets.read }}
+  {{- if and .Values.rbac.secrets.read (not $shadow) }}
   {{- /* Opt-in only. See the warning on rbac.secrets.read in values.yaml. */}}
   - apiGroups: [""]
     resources: ["secrets"]
@@ -82,7 +89,7 @@ pods/exec — the one grant here that is not read-only. Kubernetes has no read-o
 the subresource lets the caller run any command the target container's own user can. So it is a
 separate opt-in from rbac.create, and namespace-scoped Roles are the preferred shape.
 */}}
-{{- if or .Values.rbac.exec.clusterWide .Values.rbac.exec.namespaces }}
+{{- if and (not $shadow) (or .Values.rbac.exec.clusterWide .Values.rbac.exec.namespaces) }}
 {{- if .Values.rbac.exec.clusterWide }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -169,7 +176,7 @@ nothing else sensitive shares that same cluster.
 */ -}}
 {{- /* Parenthesised on purpose: a `--reuse-values` upgrade pins the INSTALLED chart's defaults, so
 on a release older than this key `.Values.rbac.faultInjection` is nil and a bare read panics. */ -}}
-{{- if (.Values.rbac.faultInjection).enabled }}
+{{- if and (.Values.rbac.faultInjection).enabled (not (.Values.shadow).enabled) }}
 {{- $sa := include "agent-base.serviceAccountName" . -}}
 {{- /* No `-}}` on this one: every `{{- end }}` above it trims the newline off the last line of the
        preceding object, so a right-trim here glues `---` onto it and the two documents merge. With

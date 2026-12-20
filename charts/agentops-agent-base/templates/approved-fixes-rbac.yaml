@@ -1,0 +1,131 @@
+{{- /* Parenthesised: a `--reuse-values` upgrade from a chart without the key reads nil here. */ -}}
+{{- $fixes := (.Values.rbac).approvedFixes | default dict }}
+{{- /* compact: `--set namespaces={}` yields [""], not an empty list. */ -}}
+{{- $namespaces := compact (uniq ($fixes.namespaces | default list)) }}
+{{- /* Only an unset key means on. Not `helm`/`nodes`: `--reuse-values` from an older chart keeps their old `false` defaults. */ -}}
+{{- $off := list "false" "no" "off" "0" }}
+{{- $helm := or (kindIs "invalid" $fixes.helmRollback) (and $fixes.helmRollback (not (has (lower (toString $fixes.helmRollback)) $off))) }}
+{{- $nodes := or (kindIs "invalid" $fixes.cordonNodes) (and $fixes.cordonNodes (not (has (lower (toString $fixes.cordonNodes)) $off))) }}
+{{- if and $namespaces (not (.Values.shadow).enabled) }}
+{{- $sa := include "agent-base.serviceAccountName" . -}}
+{{- $fullname := include "agent-base.fullname" . }}
+{{- range $namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-approved-fixes
+  namespace: {{ toString . | quote }}
+  labels:
+    {{- include "agent-base.commonLabels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale", "statefulsets/scale"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["delete"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-approved-fixes
+  namespace: {{ toString . | quote }}
+  labels:
+    {{- include "agent-base.commonLabels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-approved-fixes
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $.Release.Namespace }}
+{{- if and $helm (ne (toString .) $.Release.Namespace) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-approved-fixes-helm
+  namespace: {{ toString . | quote }}
+  labels:
+    {{- include "agent-base.commonLabels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- if $nodes }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $fullname }}-approved-fixes-nodes
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fullname }}-approved-fixes-nodes
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fullname }}-approved-fixes-nodes
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-approval-claims
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-approval-claims
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-base.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-approval-claims
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

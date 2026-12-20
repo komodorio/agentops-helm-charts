@@ -2,6 +2,14 @@
 {{- /* A complete bundle replaces the image's trust store as is: no init container, so no shell in the image. */}}
 {{- $caComplete := and $caConfigMap (.Values.caBundle).complete }}
 {{- $nativeScaled := include "agent-base.nativeScaled" . }}
+{{- if eq (include "agent-base.shadow.enforced" .) "true" }}
+{{- if .Values.extraVolumes }}{{ fail "extraVolumes must be empty while shadow is enforced: a volume could mount a service account token into the shadow worker" }}{{ end }}
+{{- if .Values.extraVolumeMounts }}{{ fail "extraVolumeMounts must be empty while shadow is enforced: a mount could expose a service account token to the shadow worker" }}{{ end }}
+{{- end }}
+{{- $serviceOn := ne (lower (toString (.Values.service).enabled)) "false" }}
+{{- /* Off, a chart bump changes nothing on the pod template, so it does not restart the pods. */}}
+{{- $podVersionLabels := ne (lower (toString .Values.podVersionLabels)) "false" }}
+{{- $versionLabel := "(?m)^\\s*(helm\\.sh/chart|app\\.kubernetes\\.io/version):.*\\n" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,9 +17,11 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "agent-base.commonLabels" . | nindent 4 }}
-    {{- /* On the Deployment only: koperator reads the opt-in from the Deployment's own labels, under
-           its canonical prefix. The agentops.komodor.io/agent-id common label has the same value. */}}
+    {{- /* On the Deployment only: koperator reads the opt-in from the Deployment's own labels. The
+           canonical kaop.komodor.com/agent-id is a common label; agentops.komodor.com/ is for a
+           koperator from before kaop.komodor.com/. */}}
     {{- if $nativeScaled }}
+    kaop.komodor.com/autoscale: "true"
     agentops.komodor.com/autoscale: "true"
     agentops.komodor.com/agent-id: {{ .Values.agent.agentId | quote }}
     {{- end }}
@@ -24,29 +34,50 @@ spec:
          agent count. The cost is a gap for the drain instead of a handover -- accepted deliberately.
          maxUnavailable stays >= 1; Kubernetes rejects a strategy with both values at zero. */}}
   strategy:
+    {{- with .Values.strategy }}
+    {{- toYaml . | nindent 4 }}
+    {{- else }}
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 0
       maxUnavailable: 1
+    {{- end }}
   selector:
     matchLabels:
       {{- include "agent-base.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- $config := include (print $.Template.BasePath "/configmap.yaml") . }}
+        checksum/config: {{ ternary $config (regexReplaceAll $versionLabel $config "") $podVersionLabels | sha256sum }}
+        {{- if include "agent-base.shadow.unguarded" . }}
+        kaop.komodor.com/shadow-network: declared-read-only
+        agentops.komodor.io/shadow-network: declared-read-only
+        {{- else if (.Values.shadow).enabled }}
+        kaop.komodor.com/shadow-network: enforced
+        agentops.komodor.io/shadow-network: enforced
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "agent-base.commonLabels" . | nindent 8 }}
+        {{- $labels := include "agent-base.commonLabels" . }}
+        {{- ternary $labels (regexReplaceAll $versionLabel $labels "") $podVersionLabels | nindent 8 }}
+        {{- if (include "agent-base.shadow.enforced" .) }}
+        {{- include "agent-base.shadow.labels" . | nindent 8 }}
+        {{- end }}
     spec:
+      {{- if (include "agent-base.shadow.enforced" .) }}
+      {{- $_ := include "agent-base.shadow.checkSecurityContexts" . }}
+      {{- end }}
       enableServiceLinks: false
       {{- /* The apiserver credential, mounted only when the chart actually binds this SA to a
              ClusterRole. A hosted customer agent binds none, so it carried a cluster identity it had
              no use for -- a credential an escaped or prompt-injected agent could walk out with.
              `faultInjection` is checked separately because it grants without needing `rbac.create`. */}}
-      automountServiceAccountToken: {{ or .Values.rbac.create (.Values.rbac.faultInjection).enabled | default false }}
+      {{- /* A shadow pod gets no kube token in the worker: only the probe containers mount a projected one. */}}
+      {{- $automount := lower (toString (.Values.serviceAccount).automountToken) }}
+      automountServiceAccountToken: {{ if eq (include "agent-base.shadow.enforced" .) "true" }}false{{ else if has $automount (list "true" "false") }}{{ $automount }}{{ else }}{{ or .Values.rbac.create (.Values.rbac.faultInjection).enabled (and (not (empty (compact (uniq (((.Values.rbac).approvedFixes).namespaces | default list))))) (not (.Values.shadow).enabled)) | default false }}{{ end }}
       {{- /* Derived, not overridable: the kubelet counts preStop + drain against this one clock. */}}
       terminationGracePeriodSeconds: {{ include "agent-base.shutdownBudget" . }}
       serviceAccountName: {{ include "agent-base.serviceAccountName" . }}
@@ -59,8 +90,14 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- if and $caConfigMap (not $caComplete) }}
+      {{- if or (include "agent-base.shadow.enforced" .) (include "agent-base.shadow.readOnlyProbe" .) (and $caConfigMap (not $caComplete)) }}
       initContainers:
+        {{- if (include "agent-base.shadow.enforced" .) }}
+        {{- include "agent-base.shadow.initContainers" . | nindent 8 }}
+        {{- else if (include "agent-base.shadow.readOnlyProbe" .) }}
+        {{- include "agent-base.shadow.readOnlyInitContainers" . | nindent 8 }}
+        {{- end }}
+        {{- if and $caConfigMap (not $caComplete) }}
         - name: ca-bundle
           image: {{ include "agent-base.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -75,6 +112,7 @@ spec:
               mountPath: /etc/agentops/ca-bundle
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: worker
@@ -82,13 +120,32 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- with .Values.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: a2a
               containerPort: {{ .Values.service.port }}
               protocol: TCP
           env:
             - name: AGENTOPS_AGENT_ID
+              {{- with .Values.agent.agentIdFrom }}
+              valueFrom:
+                {{- toYaml . | nindent 16 }}
+              {{- else }}
               value: {{ .Values.agent.agentId | quote }}
+              {{- end }}
+            {{- if or (.Values.shadow).enabled (include "agent-base.shadow.unguarded" .) }}
+            - name: AGENTOPS_SHADOW_UNGUARDED_EGRESS_ACCEPTED
+              value: {{ ternary "false" "true" (eq (include "agent-base.shadow.enforced" .) "true") | quote }}
+            - name: AGENTOPS_SHADOW_DECLARED_READ_ONLY # read by an SDK from before the rename
+              value: {{ ternary "false" "true" (eq (include "agent-base.shadow.enforced" .) "true") | quote }}
+            {{- end }}
             {{- /*
             The replica id env var is deliberately never set, KEDA or not, so every replica keeps the
             random per-process id the SDK mints. It used to be pinned to the agent id under KEDA, to give
@@ -109,8 +166,10 @@ spec:
             {{- end }}
             - name: AGENTOPS_URL
               value: {{ .Values.controlplane.url | quote }}
+            {{- if $serviceOn }}
             - name: AGENTOPS_WORKER_ENDPOINT_URL
               value: "http://{{ include "agent-base.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}"
+            {{- end }}
             - name: AGENTOPS_WORKER_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -171,6 +230,16 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- if (.Values.shadow).enabled }}
+            - name: AGENTOPS_VARIANT_ROLE
+              value: secondary
+            - name: AGENTOPS_SHADOW_POD
+              value: "true"
+            - name: AGENTOPS_POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            {{- end }}
             {{- with .Values.clusterName }}
             - name: AGENTOPS_CLUSTER_NAME
               value: {{ . | quote }}
@@ -183,13 +252,30 @@ spec:
               value: {{ (.Values.bakedTools).threads | default 8 | quote }}
             - name: HOME
               value: /home/agentops
-            {{- if $caConfigMap }}
+            {{- /* Same gate as the CA volume: a declared-read-only pod has no CA file to point at. */}}
+            {{- if (include "agent-base.shadow.enforced" .) }}
+            {{- include "agent-base.shadow.proxyEnv" . | nindent 12 }}
+            {{- else if $caConfigMap }}
             - name: SSL_CERT_FILE
               value: /etc/ssl/certs/ca-certificates.crt
             - name: REQUESTS_CA_BUNDLE
               value: /etc/ssl/certs/ca-certificates.crt
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/ssl/certs/ca-certificates.crt
+            {{- end }}
+            {{- if not (.Values.shadow).enabled }}
+            {{- with compact (uniq (((.Values.rbac).approvedFixes).namespaces | default list)) }}
+            {{- /* An operator's own `env` entry for a name wins; a duplicate name is refused by server-side apply. */}}
+            {{- $named := list }}
+            {{- range $.Values.env }}{{ if kindIs "map" . }}{{ $named = append $named (toString .name) }}{{ end }}{{ end }}
+            {{- $fixEnv := dict "KUBERNETES_RCA_WRITE_MODE" "approved" "KUBERNETES_RCA_WRITE_NAMESPACES" (join "," .) "KUBERNETES_RCA_APPROVAL_NAMESPACE" $.Release.Namespace }}
+            {{- range $name, $value := $fixEnv }}
+            {{- if not (has $name $named) }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- $revisionId := .Values.agent.revisionId }}
             {{- range .Values.env }}
@@ -206,6 +292,10 @@ spec:
             - name: AGENTOPS_REVISION_ID
               value: {{ . | quote }}
             {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           volumeMounts:
             - name: agent-config
               mountPath: /etc/agentops/agent
@@ -225,22 +315,43 @@ spec:
               mountPath: /tmp
             - name: home
               mountPath: /home/agentops
+            {{- if (include "agent-base.shadow.enforced" .) }}
+            {{- include "agent-base.shadow.workerMounts" . | nindent 12 }}
+            {{- end }}
             {{- if $caConfigMap }}
             - name: {{ ternary "ca-certs" "ca-bundle" $caComplete }}
               mountPath: /etc/ssl/certs/ca-certificates.crt
               subPath: ca-certificates.crt
               readOnly: true
             {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- /* With no Service the worker may serve no port, so only probes set explicitly render. */}}
+          {{- with (.Values.probes).startup }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if (.Values.probes).readiness }}
+          readinessProbe:
+            {{- toYaml .Values.probes.readiness | nindent 12 }}
+          {{- else if $serviceOn }}
           readinessProbe:
             tcpSocket:
               port: a2a
             initialDelaySeconds: 10
             periodSeconds: 15
+          {{- end }}
+          {{- if (.Values.probes).liveness }}
+          livenessProbe:
+            {{- toYaml .Values.probes.liveness | nindent 12 }}
+          {{- else if $serviceOn }}
           livenessProbe:
             tcpSocket:
               port: a2a
             initialDelaySeconds: 30
             periodSeconds: 30
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- $preStop := include "agent-base.preStopDrainSeconds" . | int }}
@@ -269,6 +380,11 @@ spec:
           emptyDir: {}
         - name: home
           emptyDir: {}
+        {{- if (include "agent-base.shadow.enforced" .) }}
+        {{- include "agent-base.shadow.volumes" . | nindent 8 }}
+        {{- else if (include "agent-base.shadow.readOnlyProbe" .) }}
+        {{- include "agent-base.shadow.readOnlyVolumes" . | nindent 8 }}
+        {{- end }}
         {{- if $caConfigMap }}
         - name: ca-certs
           configMap:
@@ -277,6 +393,9 @@ spec:
         - name: ca-bundle
           emptyDir: {}
         {{- end }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
         {{- end }}
       {{- /* Own key wins when non-empty, else global — a parent chart's `global.nodeSelector`. */}}
       {{- with (.Values.nodeSelector | default ((.Values.global).nodeSelector | default dict)) }}

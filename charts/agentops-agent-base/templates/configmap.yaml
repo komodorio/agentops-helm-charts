@@ -1,5 +1,5 @@
 {{- $_ := required "agent.agentId is required" .Values.agent.agentId -}}
-{{- $_ := required "agent.instructions is required (the agent prompt → the instructions file)" .Values.agent.instructions -}}
+{{- if ne (lower (toString .Values.agent.instructionsFromImage)) "true" }}{{- $_ := required "agent.instructions is required (the agent prompt → the instructions file)" .Values.agent.instructions }}{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -12,7 +12,9 @@ data:
   auto-detection reads the indent from the content's first non-empty line, so instructions whose
   own first line starts with whitespace either fail to parse or are silently de-indented.
   toJson is safe for every string this chart can receive, from any values emitter. */}}
-  {{ .Values.agent.instructionsFilename | default "CLAUDE.md" }}: {{ .Values.agent.instructions | toJson }}
+  {{- with .Values.agent.instructions }}
+  {{ $.Values.agent.instructionsFilename | default "CLAUDE.md" }}: {{ . | toJson }}
+  {{- end }}
   {{- /* The mounted model outranks the image's own agent-spec.yaml, so an image that owns its model opts out. */}}
   {{- if not .Values.agent.modelFromImage }}
   model: {{ .Values.agent.model | default "claude-sonnet-4-6" | quote }}

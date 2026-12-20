@@ -37,8 +37,8 @@ replicaCount: 1
 autoscaling:
   # -- Let the Komodor operator (koperator) in this cluster scale the agent, with no KEDA. For an agent
   # that you deploy yourself (Argo CD, Flux, Helm or kubectl), not one koperator deploys. The
-  # Deployment gets the `agentops.komodor.com/autoscale: "true"` and `agentops.komodor.com/agent-id`
-  # labels and no `spec.replicas`, so the deploy tool never resets koperator's count. Turn autoscaling on for the agent in AgentOps too.
+  # Deployment gets the `kaop.komodor.com/autoscale: "true"` and `kaop.komodor.com/agent-id`
+  # labels (also under `agentops.komodor.com/`, for an older koperator) and no `spec.replicas`, so the deploy tool never resets koperator's count. Turn autoscaling on for the agent in AgentOps too.
   # Cannot be on with keda.enabled: koperator does not scale a Deployment that a ScaledObject targets.
   # An upgrade that turns it on removes the `replicas` the release applied before, and Kubernetes
   # then sets the Deployment to 1 replica one time. Do that upgrade when the agent is idle, or set an
@@ -94,7 +94,9 @@ agent:
   capabilities: {}                   # advertised on the agent card. Chat is opt-in: {chat: true} enables
                                      # chat; omitted/{chat: false} → Run-only.
   labels: {}                         # key-value labels sent on heartbeat (e.g. {role: project-assistant})
-  instructions: ""                   # the agent prompt → rendered to the instructions file (below). REQUIRED in practice.
+  instructions: ""                   # the agent prompt → rendered to the instructions file (below). REQUIRED unless instructionsFromImage.
+  agentIdFrom: {}                    # valueFrom for AGENTOPS_AGENT_ID, e.g. {secretKeyRef: {name: x, key: y}}; its value must equal agentId
+  instructionsFromImage: false       # true: the image bakes its own prompt, so instructions may be blank (blank renders no prompt file)
   instructionsFilename: ""           # ConfigMap key the worker reads the prompt from; blank → CLAUDE.md (ADK base uses `instructions`).
   judgeRules: ""                     # a judge revision's rules, as JSON → the judge.json file the Base Evaluator reads (/etc/agentops/agent/judge.json); blank mounts none
   skills: []                         # each rendered to skills/<id>.md
@@ -175,6 +177,15 @@ caBundle:
 
 # -- Extra environment for the container (advanced).
 env: []                              # [{name: FOO, value: bar}] or [{name: X, valueFrom: {...}}]
+envFrom: []                          # [{configMapRef: {name: x}}] or [{secretRef: {name: y}}]
+
+# -- Container entrypoint override, for images whose own one is not the worker. Empty keeps the image's.
+command: []
+args: []
+
+# -- Extra volumes for the pod and mounts for the worker container.
+extraVolumes: []                     # [{name: work, emptyDir: {}}]
+extraVolumeMounts: []                # [{name: work, mountPath: /work}]
 
 # Human-readable cluster name stamped onto every replica (AGENTOPS_CLUSTER_NAME) so the
 # Agents view can show where each instance runs. Empty → the env var is omitted.
@@ -194,6 +205,8 @@ runDrainSeconds: 900        # how long a worker may keep finishing in-flight run
 shutdownExitMarginSeconds: 90  # headroom for the final reports; the terminal report retries ~60s
 
 # -- Pod scheduling / sizing.
+# The memory request covers a worker's p99 use (about 172Mi) so many agents fit on a node; the limits
+# cover a run's peak (under 800Mi seen) with headroom. A worker that runs heavy tools raises both.
 resources:
   requests: { cpu: 50m, memory: 192Mi }
   limits:   { cpu: 750m, memory: 1Gi }
@@ -216,11 +229,24 @@ securityContext:
 
 # -- Networking.
 service:
+  enabled: true                      # false: no Service, no endpoint URL and no default probes, for a worker that serves no port
   type: ClusterIP
   port: 8010                         # AGENTOPS_WORKER_PORT
+# -- Probes. Each one set here replaces the chart's default probe as a whole; startup has no default.
+probes:
+  startup: {}                        # {httpGet: {path: /agentops/v1/health, port: a2a}, failureThreshold: 30, periodSeconds: 2}
+  readiness: {}                      # empty: tcpSocket on a2a
+  liveness: {}                       # empty: tcpSocket on a2a
+
+# -- Rollout strategy. Empty keeps maxSurge 0 / maxUnavailable 1, so a rollout never needs a spare pod.
+strategy: {}
+# false: keep the chart version off the pod template and out of checksum/config. With image.tag set, a chart bump alone then does not restart the pods.
+podVersionLabels: true
+
 serviceAccount:
   create: true
   name: ""                           # defaults to the release fullname
+  automountToken: null               # true or false sets it; unset mounts the token only when rbac grants something
   annotations: {}
 
 # -- Cluster access, for workers that investigate the cluster they run in (e.g. kubernetes-rca in
@@ -261,6 +287,29 @@ rbac:
     # Every namespace instead. Deliberate opt-in; `namespaces` is ignored when this is true.
     clusterWide: false
 
+  # Kubernetes RCA only: namespaces where a person may approve a fix the RCA proposes (roll back a
+  # Helm release or a rollout, raise memory/CPU, change an image tag, env var or probe, restart,
+  # scale, delete a stuck pod, raise an HPA's floor, run a CronJob now, cordon a node), which the RCA
+  # then applies. Listing namespaces is the whole switch: each gets a Role with exactly those writes
+  # (plus `edit` for Helm rollback, below), the cluster gets the node grant, and the pod gets the env
+  # that turns the mode on. Empty: no write access anywhere and the mode stays off. Each namespace
+  # must already exist.
+  # RBAC bounds the verbs, not the fields a patch changes: "only what a person approved" is enforced
+  # inside the worker, so listing a namespace delegates this write there to the agent. Never for a shadow.
+  approvedFixes:
+    namespaces: []
+    # `helm rollback` in those namespaces (never the release's own): binds the built-in `edit`
+    # ClusterRole there, since a rollback re-applies every object of the release and writes its
+    # Secrets. `edit` also reads every Secret, execs into any pod (even with `exec` off) and can
+    # impersonate or run pods as any ServiceAccount there, so the agent holds the union of their
+    # access. A release holding Roles, RoleBindings, cluster-scoped objects or custom resources whose
+    # CRD does not aggregate to `edit` cannot roll back under it; Helm fails part way.
+    # `false` leaves the binding out, and the RCA stops proposing Helm rollback.
+    helmRollback: true
+    # `kubectl cordon`/`uncordon` on any node: a cluster-wide ClusterRole with `patch` on nodes, which
+    # also sets any node's labels and taints. `false` leaves it out, and the RCA stops proposing them.
+    cordonNodes: true
+
   secrets:
     # Cluster-wide Secret READ. Off by default, and worth leaving off: it hands every Secret in the
     # cluster to an agent that has a shell. Its only real benefit is Helm release history (Helm
@@ -293,3 +342,33 @@ rbac:
 namespace:
   create: false
   name: ""
+
+# -- Shadow pod. Off by default. On, the pod carries the label the shadow egress
+# NetworkPolicy selects, runs the network proof before the worker starts, and re-probes while it runs.
+# The koperator chart (`shadow.enabled`) creates what these names point at, in the shadow namespace.
+shadow:
+  enabled: false
+  deployKind: self_hosted            # hosted, self_hosted or observe_only: reported with the proof result
+  serviceAccountName: agentops-shadow-pod
+  unguardedEgressAccepted: false     # agent_revisions.declared_read_only; true: no label, probe or proxy env
+  declaredReadOnly: false            # the name before the rename; true has the same effect
+  podLabel:
+    key: agentops.komodor.io/shadow-pod
+    value: "true"
+  caSecretName: agentops-shadow-ca
+  # The egress proxy in this namespace (koperator shadow.proxy). The worker trusts only the run CA in caSecretName.
+  proxy:
+    url: http://agentops-shadow-proxy:8080
+    # Hosts the worker reaches directly; the shadow NetworkPolicy must allow each one.
+    noProxy: [agentops-litellm, agentops-litellm.agentops.svc.cluster.local, localhost, 127.0.0.1]
+    # The proxy image, for the Node fetch() preload. Empty skips the preload; Node 24 and later still use the proxy.
+    image: ""
+  probe:
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7          # must equal the koperator chart's shadow.probe.image: admission pins it
+    resources:
+      requests: {cpu: 20m, memory: 48Mi}
+      limits: {cpu: 200m, memory: 128Mi}
+  # Off: blocked connections hang until their timeout. On: an init container installs rules that fail them at once.
+  reject:
+    enabled: false
+    image: ""                        # must equal the koperator chart's shadow.reject.image (admission pins it); needs sh and nft-backed iptables and ip6tables (NET_ADMIN only, no NET_RAW)

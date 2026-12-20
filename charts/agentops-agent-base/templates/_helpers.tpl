@@ -10,6 +10,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/component: worker
+kaop.komodor.com/agent-id: {{ .Values.agent.agentId | quote }}
 agentops.komodor.io/agent-id: {{ .Values.agent.agentId | quote }}
 {{- end -}}
 
@@ -19,7 +20,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{- define "agent-base.serviceAccountName" -}}
-{{- if .Values.serviceAccount.name -}}
+{{- if (include "agent-base.shadow.enforced" .) -}}
+{{- .Values.shadow.serviceAccountName -}}
+{{- else if .Values.serviceAccount.name -}}
 {{- .Values.serviceAccount.name -}}
 {{- else -}}
 {{- include "agent-base.fullname" . -}}
