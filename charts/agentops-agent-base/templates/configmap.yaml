@@ -13,11 +13,11 @@ data:
   own first line starts with whitespace either fail to parse or are silently de-indented.
   toJson is safe for every string this chart can receive, from any values emitter. */}}
   {{- with .Values.agent.instructions }}
-  {{ $.Values.agent.instructionsFilename | default "CLAUDE.md" }}: {{ . | toJson }}
+  {{ include "agent-base.instructionsFilename" $ | default "CLAUDE.md" }}: {{ . | toJson }}
   {{- end }}
   {{- /* The mounted model outranks the image's own agent-spec.yaml, so an image that owns its model opts out. */}}
   {{- if not .Values.agent.modelFromImage }}
-  model: {{ .Values.agent.model | default "claude-sonnet-4-6" | quote }}
+  model: {{ .Values.agent.model | default "claude-sonnet-5-5" | quote }}
   {{- end }}
   {{- /* The judge's rules file (revision `judge` section), already rendered to JSON by the control plane. */}}
   {{- with .Values.agent.judgeRules }}

@@ -185,8 +185,7 @@ spec:
               value: {{ include "agent-base.runDrainSeconds" . | quote }}
             - name: AGENTOPS_AGENT_CONFIG_DIR
               value: /etc/agentops/agent
-            {{- with .Values.agent.instructionsFilename }}
-            # On-disk prompt filename; matches the ConfigMap key. Blank keeps the image's own default.
+            {{- with include "agent-base.instructionsFilename" . }}
             - name: AGENTOPS_INSTRUCTIONS_FILENAME
               value: {{ . | quote }}
             {{- end }}

@@ -1,3 +1,11 @@
+{{- define "agent-base.instructionsFilename" -}}
+{{- if .Values.agent.instructionsFilename -}}
+{{- .Values.agent.instructionsFilename -}}
+{{- else if and .Values.agent.instructions (eq (base .Values.image.repository) "agentops-adk-base") -}}
+instructions
+{{- end -}}
+{{- end -}}
+
 {{- define "agent-base.fullname" -}}
 {{- $name := default .Chart.Name .Values.fullnameOverride -}}
 {{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}

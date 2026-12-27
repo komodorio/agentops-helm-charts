@@ -89,7 +89,7 @@ agent:
   sourceCommit: ""                   # deploy commit sha → AGENTOPS_SOURCE_COMMIT (generation history); blank omits it
   versionName: ""                    # operator version label → AGENTOPS_VERSION (sdk_version); blank omits it
   revisionId: ""                     # AgentOps revision this release runs → AGENTOPS_REVISION_ID (wins over env); blank omits it
-  model: claude-sonnet-4-6           # Claude model id
+  model: claude-sonnet-5-5           # Claude model id
   modelFromImage: false              # true mounts no model, so the image's agent-spec.yaml picks it (imported agents)
   capabilities: {}                   # advertised on the agent card. Chat is opt-in: {chat: true} enables
                                      # chat; omitted/{chat: false} → Run-only.
@@ -97,7 +97,7 @@ agent:
   instructions: ""                   # the agent prompt → rendered to the instructions file (below). REQUIRED unless instructionsFromImage.
   agentIdFrom: {}                    # valueFrom for AGENTOPS_AGENT_ID, e.g. {secretKeyRef: {name: x, key: y}}; its value must equal agentId
   instructionsFromImage: false       # true: the image bakes its own prompt, so instructions may be blank (blank renders no prompt file)
-  instructionsFilename: ""           # ConfigMap key the worker reads the prompt from; blank → CLAUDE.md (ADK base uses `instructions`).
+  instructionsFilename: ""           # Prompt key override. Blank uses instructions for agentops-adk-base and CLAUDE.md otherwise.
   judgeRules: ""                     # a judge revision's rules, as JSON → the judge.json file the Base Evaluator reads (/etc/agentops/agent/judge.json); blank mounts none
   skills: []                         # each rendered to skills/<id>.md
     # - id: triage
