@@ -82,9 +82,11 @@ spec:
                   agent-base image.'
                 type: string
               credentialRef:
-                description: 'The name of the AgentOps credential the agent fetches its LLM key from at
-                  boot: the managed LLM gateway token, or a provider key the account registered. Must
-                  name a credential in the agent''s account.'
+                description: The AgentOps credential the agent gets its LLM key from at boot. Set LLM_PROXY_TOKEN
+                  to run on Komodor's managed LLM gateway. Set the name of a provider key the account
+                  registered to run on the account's own key. On create, an unset value means LLM_PROXY_TOKEN
+                  when the account has it. On update, an unset value keeps the current credential. The
+                  value must name a credential in the agent's account.
                 type: string
               deletionPolicy:
                 description: 'What happens to the AgentOps resource when this object is deleted. ''delete''
@@ -146,7 +148,11 @@ spec:
                 type: object
               maxReplicas:
                 description: The most agent pods to scale to on queued runs. Equal to minReplicas means
-                  a fixed size; scaling above it needs autoscaling enabled for the account.
+                  a fixed size; scaling above it needs autoscaling enabled for the account. A create that
+                  names none of minReplicas, maxReplicas and replicaCount gets minReplicas 1 and the account's
+                  default max (3 unless set; 1, a fixed size, on-prem or where the account's autoscaler
+                  is not on), capped by the account's limit; a re-deploy that names none keeps the agent's
+                  range.
                 minimum: 1
                 type: integer
               mcpGroupId:

@@ -50,6 +50,7 @@ time. Do not edit it by hand.
 |---|---|---|
 | `enabled` | `true` | Read only by a parent chart's `condition:`, such as the AgentOps on-prem umbrella. Ignored otherwise. |
 | `namespacesCreatedByParent` | `false` | Set by a parent chart that creates `namespaces` in a hook that runs before koperator's own hooks, such as the AgentOps on-prem umbrella. Skips the install-time check that each one already exists. |
+| `serviceAccount.annotations` | `{}` | Annotations of koperator's own ServiceAccount, for example the IRSA role it reads agent image digests from ECR with. See [Image digests and registry credentials](#image-digests-and-registry-credentials). |
 | `imagePullSecrets`, `nodeSelector`, `tolerations` | empty | For koperator's own pods and hooks. Empty falls back to a parent chart's `global.imagePullSecrets`, `global.nodeSelector` and `global.tolerations`. |
 | `controlPlane.url` | — | Required. HTTPS only, unless `controlPlane.allowInClusterHttp`. Rendered as a template, so a parent chart can name its release namespace. |
 | `controlPlane.allowInClusterHttp` | `false` | Allows `http://` to an AgentOps Service in this cluster, named `<service>.<namespace>.svc` or `<service>.<namespace>.svc.cluster.local`, for koperator installed beside AgentOps. The install key then travels unencrypted on the pod network; no proxy is used for that call. |
@@ -244,8 +245,8 @@ once. So the chart does not render the Secret `modules.config.rotationKey.name`.
 pre-upgrade hook Job (`koperator ensure-rotation-key`) creates it with a random key when it does not
 exist, and never changes it. This works the same under [GitOps](#gitops-argo-cd-flux-helm-template),
 and two releases in one namespace share the key. The Secret has the annotation
-`kaop.komodor.com/created-by-koperator: <release namespace>/<release name>`. `helm uninstall` keeps
-it. The hook's ServiceAccount gets `create` on Secrets in the module's namespace, because RBAC cannot
+`kaop.komodor.com/created-by-koperator: <release namespace>/<release name>`. A Secret from an earlier
+version keeps it under `agentops.komodor.io/`. `helm uninstall` keeps the Secret. The hook's ServiceAccount gets `create` on Secrets in the module's namespace, because RBAC cannot
 limit `create` to names, and `get` on the rotation key only. The chart deletes it when the hook ends.
 Set `configModule.rotationKey.create=false` when you create the Secret yourself.
 
@@ -437,14 +438,21 @@ annotations:
 | `kaop.komodor.com/changed-at` | The time of the apply, in UTC. |
 | `kaop.komodor.com/changed-by` | The user or API key that requested the change. Not set when AgentOps does not send it. |
 
-Koperator writes each of its labels and annotations under `kaop.komodor.com/` and also under the
-prefix that earlier versions used, `agentops.komodor.io/` for most. It reads either one. An object
-that an earlier koperator applied has only the earlier prefix, so the `kubectl` selectors on this
-page use `agentops.komodor.io/`: they find the objects of every version.
+Koperator writes its labels and annotations under `kaop.komodor.com/`. Earlier versions wrote them
+under `agentops.komodor.io/` also, or only there. Koperator reads either one. An upgrade restarts no
+pods: an agent keeps the earlier keys until its next change in AgentOps, which removes them. Before you
+upgrade, change your own selectors, such as a NetworkPolicy or a dashboard, to `kaop.komodor.com/`.
+If an agent has only the earlier prefix, because a version older than 0.1.9541 applied it, keep a
+second selector on `agentops.komodor.io/` until its next change. Without it, a NetworkPolicy that you
+moved to the new prefix does not select the pods of that agent.
+
+The `kubectl` selectors on this page use `kaop.komodor.com/`. A version older than 0.1.9541 did not
+write that prefix. If it applied an agent that did not change since, run the command again with
+`agentops.komodor.io/`.
 
 An Agent Revision runs as its own agent, beside its primary agent. Its objects also have the label
 `kaop.komodor.com/revision-of`, with the id of the primary agent. To list the revisions of an
-agent, run `kubectl -n <namespace> get deployments -l agentops.komodor.io/revision-of=<agent id>`.
+agent, run `kubectl -n <namespace> get deployments -l kaop.komodor.com/revision-of=<agent id>`.
 
 Koperator changes and deletes only the objects that have the generation annotation and the label of
 the agent. If an object with the same name exists without them, for example an object from a Helm
@@ -457,15 +465,61 @@ The grace period of a pod is the chart's `preStopDrainSeconds` + `runDrainSecond
 
 The spec must set `image.tag`. Without it, the chart uses its own default tag, so koperator refuses
 the spec. At each apply, koperator asks the registry for the digest of the tag (a manifest `HEAD`),
-with the agent's `imagePullSecrets`. Then it sets each container image to `<repository>@<digest>`
-and sets the variables `AGENTOPS_IMAGE` (the image from the spec) and `AGENTOPS_IMAGE_DIGEST` in the
-container. If the registry refuses the request (401 or 403), for example because the nodes pull with
-a cloud role that koperator does not have, koperator applies the image with its tag and does not set
-`AGENTOPS_IMAGE_DIGEST`. The agent then runs, but AgentOps cannot tell which build served a run. If
+with the agent's `imagePullSecrets`, or else with koperator's own cloud identity (see
+[Image digests and registry credentials](#image-digests-and-registry-credentials)). Then it sets each
+container image to `<repository>@<digest>` and sets the variables `AGENTOPS_IMAGE` (the image from the
+spec) and `AGENTOPS_IMAGE_DIGEST` in the container. If the registry refuses the request (401 or 403),
+for example because the nodes pull with a cloud role that koperator does not have, koperator applies
+the image with its tag and does not set `AGENTOPS_IMAGE_DIGEST`. The agent then runs, but AgentOps cannot tell which build served a run. If
 the request fails for another reason, for example a timeout, koperator tries again. After 30 seconds
 of failures, the status pass sends the reason `image_digest_retrying` with the error, so AgentOps
 shows why the change waits. After 5 minutes of failures for the same change, koperator applies the
 image with its tag.
+
+### Image digests and registry credentials
+
+Koperator signs in to the registry of an agent image as the kubelet does:
+
+1. With the agent's `imagePullSecrets`. The entry with the longest registry and path prefix that the
+   image is under wins.
+2. Else, for a private Amazon ECR registry (`<account>.dkr.ecr.<region>.amazonaws.com`), with
+   koperator's own AWS identity, in the AWS SDK's order: IRSA, EKS Pod Identity, then the node role
+   from the instance metadata service. Koperator keeps each ECR token in memory until 30 minutes
+   before it expires.
+3. Else, with no credential. A public registry such as `ghcr.io` still answers.
+
+So an agent image in ECR needs no pull Secret when koperator's identity can read it. Give that
+identity `ecr:GetAuthorizationToken` and `ecr:BatchGetImage` on the agent repositories, as the AWS
+managed policy `AmazonEC2ContainerRegistryReadOnly` does. Then use one of these:
+
+- IRSA: annotate koperator's ServiceAccount with the role.
+
+  ```yaml
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/koperator-ecr-read
+  ```
+
+- EKS Pod Identity: associate the role with koperator's ServiceAccount (the release's full name, in
+  the release namespace). No chart value is needed.
+- The node role: the nodes usually have this policy already. The pods must reach the instance
+  metadata service, which with IMDSv2 needs a hop limit of 2.
+
+If the sign-in fails, koperator sends the request with no credential, so a public image still
+resolves. A private registry then refuses it:
+
+- If AWS denied the sign-in, or koperator has no AWS identity, koperator applies the image with its
+  tag, as above. The refusal names why the sign-in failed.
+- If the sign-in may work on a later try (a timeout, a throttle, a 5xx from AWS, or a metadata
+  endpoint that did not answer), koperator tries again, as for any other failed request above.
+
+After a failed sign-in, koperator waits one minute before it asks AWS again for that registry. On a
+cluster with no instance metadata service, set `AWS_EC2_METADATA_DISABLED=true` in `env`: koperator
+then knows at once that it has no AWS identity, instead of waiting on a metadata timeout.
+
+Koperator asks AWS through `proxy` when it is set, else through `HTTPS_PROXY`. In both cases it dials
+the instance metadata and Pod Identity addresses (`169.254.0.0/16`, `fd00:ec2::/32`) directly, also when
+`HTTP_PROXY` is set. You do not add them to `proxyEnv.noProxy`.
 
 ## Drift: when something else changes an agent
 
@@ -580,9 +634,9 @@ First make sure that koperator does not manage the agent. For example, uninstall
 NS=<namespace>
 RELEASE=<agent id>
 kubectl -n "$NS" label secret -l "name=$RELEASE,owner=koperator-adopted" owner=helm --overwrite
-kubectl -n "$NS" annotate deployment,service,configmap,serviceaccount -l "agentops.komodor.io/agent-id=$RELEASE" \
+kubectl -n "$NS" annotate deployment,service,configmap,serviceaccount -l "kaop.komodor.com/agent-id=$RELEASE" \
   "meta.helm.sh/release-name=$RELEASE" "meta.helm.sh/release-namespace=$NS" --overwrite
-kubectl -n "$NS" label deployment,service,configmap,serviceaccount -l "agentops.komodor.io/agent-id=$RELEASE" \
+kubectl -n "$NS" label deployment,service,configmap,serviceaccount -l "kaop.komodor.com/agent-id=$RELEASE" \
   app.kubernetes.io/managed-by=Helm --overwrite
 ```
 
@@ -691,9 +745,10 @@ Two independent sets of values control the proxy:
 
 The Kubernetes client also reads `HTTPS_PROXY`. So when `proxyEnv` sets a proxy, the chart always
 adds the Kubernetes API to `NO_PROXY`: `$(KUBERNETES_SERVICE_HOST)`, `kubernetes.default.svc`,
-`.svc`, `.cluster.local`, `localhost` and `127.0.0.1`. Add other hosts, domains or CIDRs with
-`proxyEnv.noProxy`. To replace a variable completely, set it in `env`. A variable in `env` replaces
-the chart's variable of the same name.
+`.svc`, `.cluster.local`, `localhost` and `127.0.0.1`. It also adds the AWS instance metadata and EKS
+Pod Identity addresses, `169.254.0.0/16` and `fd00:ec2::/32`, which a proxy cannot reach. Add other
+hosts, domains or CIDRs with `proxyEnv.noProxy`. To replace a variable completely, set it in `env`. A
+variable in `env` replaces the chart's variable of the same name.
 
 `proxy` is written to koperator's ConfigMap and `proxyEnv.httpsProxy` to the pod spec, as plain text.
 For a proxy URL with a password, put it in a Secret, set `proxyEnv.existingSecret`, and leave `proxy`
@@ -817,7 +872,7 @@ Each roll starts a new pod before it stops an old one.
 An Agent Revision (label `kaop.komodor.com/revision-of`) gets the same policy as an agent. With
 `keep`, AgentOps also discards each open revision on the target, because no koperator manages its
 release. The revision's objects stay in the cluster and get no traffic. To remove them, run
-`kubectl -n <namespace> delete deployments,scaledobjects,triggerauthentications,serviceaccounts,secrets -l agentops.komodor.io/revision-of=<agent id>`.
+`kubectl -n <namespace> delete deployments,scaledobjects,triggerauthentications,serviceaccounts,secrets -l kaop.komodor.com/revision-of=<agent id>`.
 
 `delete` never deletes an object that koperator did not apply, such as a Secret that you labelled
 `agent-usable`. The agent stays in AgentOps, with its worker token. To revoke the token, delete the
@@ -885,7 +940,7 @@ These tools can skip the `pre-delete` uninstall hook when you remove the app. Th
   revokes its worker token.
 - The claims stay. Delete them with the commands in [If the hook fails](#if-the-hook-fails).
 - To delete the agents too, delete the objects with the agent's label:
-  `kubectl -n <namespace> delete deployment,service,configmap,secret,serviceaccount,scaledobject,triggerauthentication -l agentops.komodor.io/agent-id=<agent id>`.
+  `kubectl -n <namespace> delete deployment,service,configmap,secret,serviceaccount,scaledobject,triggerauthentication -l kaop.komodor.com/agent-id=<agent id>`.
 
 ## Shadow network proof (`shadow.*`)
 

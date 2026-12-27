@@ -259,6 +259,10 @@ securityContext:
   capabilities:
     drop:
       - ALL
+# Koperator's own ServiceAccount. annotations: a cloud identity for it, such as the IRSA role it reads
+# agent image digests from ECR with (README, "Image digests and registry credentials").
+serviceAccount:
+  annotations: {}
 podAnnotations: {}
 podLabels: {}
 nodeSelector: {}
@@ -292,7 +296,8 @@ shadow:
   # Namespaces that get the shadow objects (the policy, the positive control, the probe ConfigMaps). Empty means
   # `namespaces`. Required when `namespaces` is ["*"]. Shadow pods run in the agent's own namespace.
   namespaces: []
-  # The label the egress NetworkPolicy selects shadow pods by.
+  # The label the egress NetworkPolicy selects shadow pods by. Every agent-base version writes this key. Older ones
+  # do not write kaop.komodor.com/shadow-pod, so the policy would not select their pods by that key.
   podLabel:
     key: agentops.komodor.io/shadow-pod
     value: "true"
@@ -312,7 +317,7 @@ shadow:
       key: api-key
     # The proxy image by digest (repository@sha256:<64 hex>) that a shadow copy's node-preload init container runs.
     # Admission refuses any other image on it, and koperator refuses a spec that sets a different one. Empty: no preload.
-    preloadImage: "ghcr.io/komodorio/agentops-shadow-proxy@sha256:f40893d2dbe7d557a2768a8aaf0306f3a249b1d98e1016a915bf427493ab6a1a"
+    preloadImage: "ghcr.io/komodorio/agentops-shadow-proxy@sha256:9f58c6a083fd7f10e459d0c36f5603c1c74ad7db2d4ba9ae021cb10728548a65"
     image:
       # Empty registry follows image.registry. Empty tag is `signed`, which moves on every proxy publish: pin `preloadImage` by digest, or set a tag, for a fixed image.
       registry: ""

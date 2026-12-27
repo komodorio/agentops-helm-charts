@@ -85,9 +85,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{- /* client-go reads HTTPS_PROXY too, so NO_PROXY must keep the Kubernetes API direct. Kubernetes expands
-       $(KUBERNETES_SERVICE_HOST), the API address client-go dials in-cluster. */ -}}
+       $(KUBERNETES_SERVICE_HOST), the API address client-go dials in-cluster. The AWS instance metadata and
+       EKS Pod Identity addresses are node-local: a proxy cannot reach them. */ -}}
 {{- define "koperator.noProxy" -}}
-{{- $defaults := list "$(KUBERNETES_SERVICE_HOST)" "kubernetes.default.svc" ".svc" ".cluster.local" "localhost" "127.0.0.1" -}}
+{{- $defaults := list "$(KUBERNETES_SERVICE_HOST)" "kubernetes.default.svc" ".svc" ".cluster.local" "localhost" "127.0.0.1" "169.254.0.0/16" "fd00:ec2::/32" -}}
 {{- concat $defaults .Values.proxyEnv.noProxy | uniq | join "," -}}
 {{- end -}}
 

@@ -101,6 +101,7 @@ spec:
                 - https
                 - slack
                 - msteams
+                - email
                 type: string
               name:
                 description: "The resource's name in AgentOps, unique within the account this namespace\
@@ -110,6 +111,29 @@ spec:
                   \ object's identifier in the cluster and means nothing to AgentOps. Changing this renames\
                   \ nothing: it points the resource at a different name, so the old one is left behind."
                 type: string
+              recipients:
+                description: 'Who an email sink sends to: members (their emails), member_user_ids, or
+                  account_admins: true. Required for email sinks, which send only to active members of
+                  this account; not allowed on other kinds.'
+                properties:
+                  accountAdmins:
+                    description: True sends to every admin of the account, looked up each time an alert
+                      is sent.
+                    type: boolean
+                  memberUserIds:
+                    description: The same members by user id, as the web app sends them.
+                    items:
+                      type: string
+                    maxItems: 50
+                    type: array
+                  members:
+                    description: Emails of members of this account who receive each alert. Anyone who
+                      is not an active member is refused by name.
+                    items:
+                      type: string
+                    maxItems: 50
+                    type: array
+                type: object
               subscribedEvents:
                 description: The events this sink receives, each optionally narrowed by a condition. A
                   sink subscribed to nothing receives nothing. Events arrive only from the sources the

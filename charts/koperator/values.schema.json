@@ -697,6 +697,18 @@
     "securityContext": {
       "type": "object"
     },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "shadow": {
       "type": "object",
       "properties": {
@@ -984,7 +996,8 @@
                     "type": "string",
                     "enum": [
                       "github",
-                      "slack"
+                      "slack",
+                      "mcp"
                     ]
                   }
                 },

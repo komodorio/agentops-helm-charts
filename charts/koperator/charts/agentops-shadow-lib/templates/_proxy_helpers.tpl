@@ -14,7 +14,6 @@
 {{ include "agentops-shadow.labels" . }}
 app.kubernetes.io/component: shadow-egress-proxy
 kaop.komodor.com/shadow-infra: "true"
-agentops.komodor.io/shadow-infra: "true"
 {{ toYaml .Values.shadow.proxy.podLabels }}
 {{- end }}
 

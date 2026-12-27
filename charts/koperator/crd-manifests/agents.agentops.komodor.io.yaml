@@ -60,7 +60,7 @@ spec:
                   properties:
                     alertThresholdPct:
                       description: The percentage of the cap, from 1 to 100, at which spend in the window
-                        raises a near-cap alert. Defaults to 80. Not allowed on a per_run budget.
+                        raises a near-cap alert. Defaults to 90. Not allowed on a per_run budget.
                       type: integer
                     capAmountUsd:
                       description: The spend cap for one window or one run, in US dollars. Must be greater
